@@ -22,7 +22,11 @@ import {
   localizeSpecies,
   UI_TEXT,
 } from '../i18n/translations';
-import { getMortalityCatastrophes, getPolityPhases } from '../shared/atlasDataLayer';
+import {
+  getMortalityCatastrophes,
+  getPolityPhases,
+  getRuntimeImportedBundle,
+} from '../shared/atlasDataLayer';
 import {
   clamp,
   computeMortalityEventEnvelope,
@@ -30,6 +34,7 @@ import {
   getActiveMortalityCatastrophes,
   getActivePolityPhases,
   getActiveSpeciesDiscoveries,
+  getActiveTerritoryRegions,
   getActiveTransportRoutes,
   resolvePolityForTerritory,
   smootherstep01,
@@ -66,6 +71,16 @@ import {
   preloadCartoDarkMatterStyle,
   sanitizeCartoDarkMatterStyle,
 } from './cartoStyleBuilder';
+import {
+  ensurePmtilesProtocolRegistered,
+  getCachedTemporalManifest,
+  loadTemporalManifest,
+  prefetchEpochHeadersNearYear,
+  registerPmtilesArchiveUrl,
+  resolveDetailEpochForYear,
+} from './pmtilesClient';
+import { timelineStore } from '../store/timelineStore';
+import { TemporalManifest } from '../types/pmtilesManifest';
 import { HistoricalFlagSvg } from '../components/HistoricalFlagSvg';
 
 interface MapLibreGlobeStageProps {
@@ -153,7 +168,7 @@ const EMPTY_FC = {
 
 const EMPTY_SPECIES_LIST: SpeciesDiscovery[] = [];
 
-export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
+const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
   language,
   currentYear,
   selectedRange,
@@ -180,6 +195,34 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     symbolIds: [],
   });
 
+  const [temporalManifest, setTemporalManifest] = useState<TemporalManifest | null>(() =>
+    getCachedTemporalManifest(),
+  );
+  const [manifestLoadAttempted, setManifestLoadAttempted] = useState<boolean>(
+    () => getCachedTemporalManifest() !== null,
+  );
+
+  useEffect(() => {
+    ensurePmtilesProtocolRegistered();
+    let cancelled = false;
+    void loadTemporalManifest().then((m) => {
+      if (cancelled) return;
+      setTemporalManifest(m);
+      setManifestLoadAttempted(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hasRuntimeCustomGeo = Boolean(
+    getRuntimeImportedBundle()?.territories?.length ||
+      getRuntimeImportedBundle()?.polities?.length,
+  );
+  const useDynamicGeoJsonFallback =
+    hasRuntimeCustomGeo || (manifestLoadAttempted && temporalManifest === null);
+  const isPmtilesMode = !useDynamicGeoJsonFallback && temporalManifest !== null;
+
   const [flagOverlays, setFlagOverlays] = useState<ProjectedPolityAnchor[]>([]);
   const [speciesBubbles, setSpeciesBubbles] = useState<ProjectedSpeciesBubble[]>([]);
   const [dragPreview, setDragPreview] = useState<{
@@ -192,27 +235,35 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
   const hasSpeciesLayer = activeLayers.includes('species_discovery');
   const hasSpaceLayer = activeLayers.includes('space_race');
 
+  const initialLiveYear = timelineStore.getLiveYear() || currentYear;
   const prevPolitiesRef = useRef<{ sig: string; list: PolityPhase[] }>({ sig: '', list: [] });
   const activePolities: PolityPhase[] = useMemo(() => {
-    const next = getActivePolityPhases(currentYear);
+    const next = getActivePolityPhases(initialLiveYear);
     const sig = next.map((p) => p.id).join(',');
     if (sig === prevPolitiesRef.current.sig) {
       return prevPolitiesRef.current.list;
     }
     prevPolitiesRef.current = { sig, list: next };
     return next;
-  }, [currentYear]);
-  const { activeTerritories, loadingSnapshot } = useOsmResolvedTerritories(currentYear);
+  }, [initialLiveYear]);
+
+  const { activeTerritories, loadingSnapshot } = useOsmResolvedTerritories(currentYear, {
+    enabled: useDynamicGeoJsonFallback,
+  });
+  const activeTerritoryMeta = useMemo(
+    () => getActiveTerritoryRegions(initialLiveYear),
+    [initialLiveYear],
+  );
   const activeSpecies = useMemo(
     () =>
       hasSpeciesLayer
-        ? getActiveSpeciesDiscoveries(currentYear, selectedRange)
+        ? getActiveSpeciesDiscoveries(initialLiveYear, selectedRange)
         : EMPTY_SPECIES_LIST,
-    [currentYear, selectedRange, hasSpeciesLayer],
+    [initialLiveYear, selectedRange, hasSpeciesLayer],
   );
 
   const latestRef = useRef({
-    currentYear,
+    currentYear: initialLiveYear,
     selectedRange,
     activeLayers,
     projectionMode,
@@ -220,6 +271,10 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     drawToolMode,
     activePolities,
     activeTerritories,
+    activeTerritoryMeta,
+    temporalManifest,
+    isPmtilesMode,
+    useDynamicGeoJsonFallback,
     loadingSnapshot,
     activeSpecies,
     onSpaceStageChange,
@@ -230,16 +285,22 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     onInitialParcelsReady,
   });
   latestRef.current = {
-    currentYear,
+    currentYear: timelineStore.getLiveYear() || currentYear,
     selectedRange,
     activeLayers,
     projectionMode,
     selectedRegion,
     drawToolMode,
-    activePolities,
+    activePolities: getActivePolityPhases(timelineStore.getLiveYear() || currentYear),
     activeTerritories,
+    activeTerritoryMeta: getActiveTerritoryRegions(timelineStore.getLiveYear() || currentYear),
+    temporalManifest,
+    isPmtilesMode,
+    useDynamicGeoJsonFallback,
     loadingSnapshot,
-    activeSpecies,
+    activeSpecies: activeLayers.includes('species_discovery')
+      ? getActiveSpeciesDiscoveries(timelineStore.getLiveYear() || currentYear, selectedRange)
+      : EMPTY_SPECIES_LIST,
     onSpaceStageChange,
     onSelectEntity,
     onSelectRegion,
@@ -254,6 +315,7 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     syncDataLayers: () => void;
     syncProjectedOverlays: () => void;
     syncThemePaint: () => void;
+    mountPmtilesIfReady: () => void;
   } | null>(null);
 
   useEffect(() => {
@@ -280,6 +342,8 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     let lastThemeNight: boolean | null = null;
     const geoGpuAnimator = new GeopoliticalGpuAnimator();
     let lastUploadedCatalogSig = '__uninit__';
+    let mountedMacroManifestSig = '__uninit__';
+    let mountedDetailEpochId: string | null = null;
     const lastSentFeatureState = new Map<string, string>();
     let hasRenderedInitialGeo = false;
     let lastSelectedRegionSig = '__init__';
@@ -330,6 +394,14 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         ? sanitizeCartoDarkMatterStyle(rawCartoJson, isNightInit, projInit, true)
         : buildOfflineDarkMatterStyle(isNightInit, projInit);
 
+      ensurePmtilesProtocolRegistered();
+      const isCompactViewport =
+        typeof window !== 'undefined' &&
+        (window.innerWidth < 768 ||
+          (typeof navigator !== 'undefined' &&
+            typeof (navigator as any).deviceMemory === 'number' &&
+            (navigator as any).deviceMemory <= 4));
+
       const map = new maplibregl.Map({
         container: containerRef.current,
         style: initialStyle,
@@ -339,6 +411,8 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         bearing: 0,
         minZoom: 1.15,
         maxZoom: 12,
+        maxTileCacheSize: isCompactViewport ? 48 : 160,
+        maxTileCacheZoomLevels: isCompactViewport ? 2 : 4,
         fadeDuration: 0,
         attributionControl: false,
         canvasContextAttributes: {
@@ -501,6 +575,301 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
       map.setLayoutProperty(layerId, 'visibility', v);
     }
 
+    function getBeforeWaterOrSymbolLayerId(): string | undefined {
+      const currentLayers = map.getStyle()?.layers || [];
+      const waterLayerId = currentLayers.find((l) => l.id === 'water')?.id;
+      const firstSymbolId = currentLayers.find((l) => l.type === 'symbol')?.id;
+      return waterLayerId || firstSymbolId;
+    }
+
+    function getBeforeBorderAnchorId(): string | undefined {
+      return getBeforeWaterOrSymbolLayerId();
+    }
+
+    function getBeforePolityAnchorId(): string | undefined {
+      if (map.getLayer('pop-heatmap-layer')) return 'pop-heatmap-layer';
+      return getBeforeWaterOrSymbolLayerId();
+    }
+
+    function addGeopoliticalVectorTierLayers(
+      prefix: 'pmtiles-macro' | 'pmtiles-detail',
+      sourceId: string,
+      minZoom: number,
+      maxZoom?: number,
+    ) {
+      const beforePolity = getBeforePolityAnchorId();
+      const beforeBorders = getBeforeBorderAnchorId();
+      const borderSpecs = buildZoomAdaptiveBorderPaintSpecs();
+      const zoomBounds =
+        maxZoom !== undefined ? { minzoom: minZoom, maxzoom: maxZoom } : { minzoom: minZoom };
+
+      if (!map.getLayer(`${prefix}-unbounded-influence-glaze`)) {
+        map.addLayer(
+          {
+            id: `${prefix}-unbounded-influence-glaze`,
+            type: 'fill',
+            source: sourceId,
+            'source-layer': 'unbounded_glaze',
+            ...zoomBounds,
+            filter: ['==', ['get', 'isCoreZone'], false],
+            paint: {
+              'fill-antialias': false,
+              'fill-color': ['get', 'fillColor'],
+              'fill-opacity': [
+                '*',
+                ['get', 'baseOpacity'],
+                ['to-number', ['feature-state', 'alpha'], 0],
+              ],
+            },
+          } as any,
+          beforePolity,
+        );
+      }
+
+      if (!map.getLayer(`${prefix}-unbounded-core-glaze`)) {
+        map.addLayer(
+          {
+            id: `${prefix}-unbounded-core-glaze`,
+            type: 'fill',
+            source: sourceId,
+            'source-layer': 'unbounded_glaze',
+            ...zoomBounds,
+            filter: ['==', ['get', 'isCoreZone'], true],
+            paint: {
+              'fill-antialias': false,
+              'fill-color': ['get', 'fillColor'],
+              'fill-opacity': [
+                '*',
+                ['get', 'baseOpacity'],
+                ['to-number', ['feature-state', 'alpha'], 0],
+              ],
+            },
+          } as any,
+          beforePolity,
+        );
+      }
+
+      if (!map.getLayer(`${prefix}-unbounded-sphere-fill`)) {
+        map.addLayer(
+          {
+            id: `${prefix}-unbounded-sphere-fill`,
+            type: 'fill',
+            source: sourceId,
+            'source-layer': 'unbounded_field',
+            ...zoomBounds,
+            paint: {
+              'fill-antialias': false,
+              'fill-color': ['get', 'color'],
+              'fill-opacity': [
+                '*',
+                ['get', 'baseOpacity'],
+                ['to-number', ['feature-state', 'alpha'], 0],
+              ],
+            },
+          } as any,
+          beforePolity,
+        );
+      }
+
+      if (!map.getLayer(`${prefix}-polity-fill`)) {
+        map.addLayer(
+          {
+            id: `${prefix}-polity-fill`,
+            type: 'fill',
+            source: sourceId,
+            'source-layer': 'polity_spans',
+            ...zoomBounds,
+            paint: {
+              'fill-antialias': false,
+              'fill-color': ['to-color', ['feature-state', 'fillColor'], ['get', 'fillColor']],
+              'fill-opacity': ['to-number', ['feature-state', 'fillOpacity'], 0],
+            },
+          } as any,
+          beforePolity,
+        );
+      }
+
+      if (!map.getLayer(`${prefix}-polity-inner-ribbon`)) {
+        map.addLayer(
+          {
+            id: `${prefix}-polity-inner-ribbon`,
+            type: 'line',
+            source: sourceId,
+            'source-layer': 'polity_borders',
+            ...zoomBounds,
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': [
+                'to-color',
+                ['feature-state', 'borderColor'],
+                ['get', 'borderColor'],
+              ],
+              'line-width': borderSpecs.innerRibbonWidthExpr,
+              'line-blur': borderSpecs.innerRibbonBlurExpr,
+              'line-opacity': ['to-number', ['feature-state', 'ribbonOpacity'], 0],
+            },
+          } as any,
+          beforeBorders,
+        );
+      }
+
+      if (!map.getLayer(`${prefix}-polity-casing`)) {
+        map.addLayer(
+          {
+            id: `${prefix}-polity-casing`,
+            type: 'line',
+            source: sourceId,
+            'source-layer': 'polity_borders',
+            ...zoomBounds,
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': 'rgba(6, 9, 15, 0.88)',
+              'line-width': borderSpecs.casingWidthExpr,
+              'line-blur': borderSpecs.casingBlurExpr,
+              'line-opacity': ['to-number', ['feature-state', 'casingOpacity'], 0],
+            },
+          } as any,
+          beforeBorders,
+        );
+      }
+
+      if (!map.getLayer(`${prefix}-polity-stroke`)) {
+        map.addLayer(
+          {
+            id: `${prefix}-polity-stroke`,
+            type: 'line',
+            source: sourceId,
+            'source-layer': 'polity_borders',
+            ...zoomBounds,
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': [
+                'to-color',
+                ['feature-state', 'borderColor'],
+                ['get', 'borderColor'],
+              ],
+              'line-width': borderSpecs.strokeWidthExpr,
+              'line-blur': borderSpecs.strokeBlurExpr,
+              'line-opacity': ['to-number', ['feature-state', 'strokeOpacity'], 0],
+            },
+          } as any,
+          beforeBorders,
+        );
+      }
+    }
+
+    function removeDetailEpochVectorLayers() {
+      const detailLayerIds = [
+        'pmtiles-detail-unbounded-influence-glaze',
+        'pmtiles-detail-unbounded-core-glaze',
+        'pmtiles-detail-unbounded-sphere-fill',
+        'pmtiles-detail-polity-fill',
+        'pmtiles-detail-polity-inner-ribbon',
+        'pmtiles-detail-polity-casing',
+        'pmtiles-detail-polity-stroke',
+      ];
+      for (const lid of detailLayerIds) {
+        if (map.getLayer(lid)) {
+          map.removeLayer(lid);
+        }
+        lastPaintCache.delete(`v:${lid}`);
+      }
+      if (mountedDetailEpochId) {
+        const oldSrc = `atlas-detail-${mountedDetailEpochId}-pmtiles`;
+        if (map.getSource(oldSrc)) {
+          map.removeSource(oldSrc);
+        }
+      }
+      mountedDetailEpochId = null;
+    }
+
+    function ensurePmtilesSourcesMounted(manifest: TemporalManifest, year: number): boolean {
+      if (!layersReadyRef.current || cancelled) return false;
+      let rebuilt = false;
+
+      if (mountedMacroManifestSig !== manifest.catalogSig || !map.getSource('atlas-macro-pmtiles')) {
+        const macroReg = registerPmtilesArchiveUrl(manifest.macroArchive.url);
+        if (!map.getSource('atlas-macro-pmtiles')) {
+          map.addSource('atlas-macro-pmtiles', {
+            type: 'vector',
+            url: macroReg.pmtilesProtocolUrl,
+            minzoom: manifest.macroArchive.minZoom,
+            maxzoom: manifest.macroArchive.maxZoom,
+            promoteId: 'fid',
+          });
+        }
+        addGeopoliticalVectorTierLayers('pmtiles-macro', 'atlas-macro-pmtiles', 0, 5);
+        mountedMacroManifestSig = manifest.catalogSig;
+        rebuilt = true;
+      }
+
+      const targetEpoch = resolveDetailEpochForYear(manifest, year);
+      if (targetEpoch && targetEpoch.id !== mountedDetailEpochId) {
+        removeDetailEpochVectorLayers();
+        const detailReg = registerPmtilesArchiveUrl(targetEpoch.url);
+        const detailSrcId = `atlas-detail-${targetEpoch.id}-pmtiles`;
+        if (!map.getSource(detailSrcId)) {
+          map.addSource(detailSrcId, {
+            type: 'vector',
+            url: detailReg.pmtilesProtocolUrl,
+            minzoom: targetEpoch.minZoom,
+            maxzoom: targetEpoch.maxZoom,
+            promoteId: 'fid',
+          });
+        }
+        addGeopoliticalVectorTierLayers('pmtiles-detail', detailSrcId, 5);
+        mountedDetailEpochId = targetEpoch.id;
+        // Clear cached detail states so the newly mounted epoch source receives full initial state
+        for (const k of Array.from(lastSentFeatureState.keys())) {
+          if (k.startsWith('det:')) lastSentFeatureState.delete(k);
+        }
+        rebuilt = true;
+      }
+
+      prefetchEpochHeadersNearYear(manifest, year, 180);
+
+      if (geoGpuAnimator.bindTemporalManifest(manifest)) {
+        lastSentFeatureState.clear();
+        rebuilt = true;
+      }
+      return rebuilt;
+    }
+
+    function setGeoTierVisibility(pmtilesActive: boolean) {
+      const pmtilesLayerIds = [
+        'pmtiles-macro-unbounded-influence-glaze',
+        'pmtiles-macro-unbounded-core-glaze',
+        'pmtiles-macro-unbounded-sphere-fill',
+        'pmtiles-macro-polity-fill',
+        'pmtiles-macro-polity-inner-ribbon',
+        'pmtiles-macro-polity-casing',
+        'pmtiles-macro-polity-stroke',
+        'pmtiles-detail-unbounded-influence-glaze',
+        'pmtiles-detail-unbounded-core-glaze',
+        'pmtiles-detail-unbounded-sphere-fill',
+        'pmtiles-detail-polity-fill',
+        'pmtiles-detail-polity-inner-ribbon',
+        'pmtiles-detail-polity-casing',
+        'pmtiles-detail-polity-stroke',
+      ];
+      for (const lid of pmtilesLayerIds) {
+        setVisIfChanged(lid, pmtilesActive);
+      }
+
+      const geojsonLayerIds = [
+        'unbounded-influence-glaze',
+        'unbounded-core-glaze',
+        'unbounded-sphere-fill',
+        'polity-fill',
+        'polity-inner-ribbon',
+        'polity-casing',
+        'polity-stroke',
+      ];
+      for (const lid of geojsonLayerIds) {
+        setVisIfChanged(lid, !pmtilesActive);
+      }
+    }
+
     function ensureStaticGeopoliticalCatalogUploaded(): boolean {
       const pSrc = map.getSource('polity-source') as maplibregl.GeoJSONSource | undefined;
       const bSrc = map.getSource('polity-boundary-source') as maplibregl.GeoJSONSource | undefined;
@@ -527,8 +896,25 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
       return true;
     }
 
+    function safeSetFeatureState(
+      target: { source: string; sourceLayer?: string; id: number },
+      state: Record<string, unknown>,
+    ) {
+      if (!map.getSource(target.source)) return;
+      try {
+        map.setFeatureState(target as any, state as any);
+      } catch {
+        // Ignore transient source reconfiguration frames
+      }
+    }
+
     function applyGeopoliticalFeatureStates(frame: GeopoliticalGpuFrame) {
       if (!layersReadyRef.current || cancelled) return;
+
+      const pmtilesActive = latestRef.current.isPmtilesMode;
+      const detailSrcId = mountedDetailEpochId
+        ? `atlas-detail-${mountedDetailEpochId}-pmtiles`
+        : null;
 
       const thermalBlend = Math.max(layerFadeCurrent.pop, layerFadeCurrent.mort);
       const nightBlend = layerFadeCurrent.night;
@@ -546,14 +932,37 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         const f = frame.fills[i];
         const fillOpacity = +(f.alpha * demarcatedThemeScale).toFixed(3);
         const stateSig = `${fillOpacity}:${f.fillColor}`;
-        const cacheKey = `pf:${f.fid}`;
-        if (lastSentFeatureState.get(cacheKey) !== stateSig) {
-          lastSentFeatureState.set(cacheKey, stateSig);
-          map.setFeatureState(
-            { source: 'polity-source', id: f.fid },
-            { fillOpacity, fillColor: f.fillColor },
-          );
-          anyUpdated = true;
+        if (pmtilesActive) {
+          const macroKey = `mac:pf:${f.fid}`;
+          if (lastSentFeatureState.get(macroKey) !== stateSig) {
+            lastSentFeatureState.set(macroKey, stateSig);
+            safeSetFeatureState(
+              { source: 'atlas-macro-pmtiles', sourceLayer: 'polity_spans', id: f.fid },
+              { fillOpacity, fillColor: f.fillColor },
+            );
+            anyUpdated = true;
+          }
+          if (detailSrcId) {
+            const detKey = `det:pf:${f.fid}`;
+            if (lastSentFeatureState.get(detKey) !== stateSig) {
+              lastSentFeatureState.set(detKey, stateSig);
+              safeSetFeatureState(
+                { source: detailSrcId, sourceLayer: 'polity_spans', id: f.fid },
+                { fillOpacity, fillColor: f.fillColor },
+              );
+              anyUpdated = true;
+            }
+          }
+        } else {
+          const cacheKey = `pf:${f.fid}`;
+          if (lastSentFeatureState.get(cacheKey) !== stateSig) {
+            lastSentFeatureState.set(cacheKey, stateSig);
+            safeSetFeatureState(
+              { source: 'polity-source', id: f.fid },
+              { fillOpacity, fillColor: f.fillColor },
+            );
+            anyUpdated = true;
+          }
         }
       }
 
@@ -563,19 +972,40 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         const casingOpacity = +(baseCasingOp * b.alpha).toFixed(3);
         const ribbonOpacity = +(baseRibbonOp * b.alpha).toFixed(3);
         const stateSig = `${strokeOpacity}:${casingOpacity}:${ribbonOpacity}:${b.borderColor}`;
-        const cacheKey = `pb:${b.fid}`;
-        if (lastSentFeatureState.get(cacheKey) !== stateSig) {
-          lastSentFeatureState.set(cacheKey, stateSig);
-          map.setFeatureState(
-            { source: 'polity-boundary-source', id: b.fid },
-            {
-              strokeOpacity,
-              casingOpacity,
-              ribbonOpacity,
-              borderColor: b.borderColor,
-            },
-          );
-          anyUpdated = true;
+        const statePayload = {
+          strokeOpacity,
+          casingOpacity,
+          ribbonOpacity,
+          borderColor: b.borderColor,
+        };
+        if (pmtilesActive) {
+          const macroKey = `mac:pb:${b.fid}`;
+          if (lastSentFeatureState.get(macroKey) !== stateSig) {
+            lastSentFeatureState.set(macroKey, stateSig);
+            safeSetFeatureState(
+              { source: 'atlas-macro-pmtiles', sourceLayer: 'polity_borders', id: b.fid },
+              statePayload,
+            );
+            anyUpdated = true;
+          }
+          if (detailSrcId) {
+            const detKey = `det:pb:${b.fid}`;
+            if (lastSentFeatureState.get(detKey) !== stateSig) {
+              lastSentFeatureState.set(detKey, stateSig);
+              safeSetFeatureState(
+                { source: detailSrcId, sourceLayer: 'polity_borders', id: b.fid },
+                statePayload,
+              );
+              anyUpdated = true;
+            }
+          }
+        } else {
+          const cacheKey = `pb:${b.fid}`;
+          if (lastSentFeatureState.get(cacheKey) !== stateSig) {
+            lastSentFeatureState.set(cacheKey, stateSig);
+            safeSetFeatureState({ source: 'polity-boundary-source', id: b.fid }, statePayload);
+            anyUpdated = true;
+          }
         }
       }
 
@@ -583,16 +1013,55 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         const c = frame.unboundedCohorts[i];
         const alpha = +(c.alpha * unboundedThemeScale).toFixed(3);
         const stateSig = `${alpha}`;
-        const cacheKey = `uc:${c.cohortKey}`;
-        if (lastSentFeatureState.get(cacheKey) !== stateSig) {
-          lastSentFeatureState.set(cacheKey, stateSig);
-          for (let j = 0; j < c.glazeFids.length; j++) {
-            map.setFeatureState({ source: 'unbounded-glaze-source', id: c.glazeFids[j] }, { alpha });
+        if (pmtilesActive) {
+          const macroKey = `mac:uc:${c.cohortKey}`;
+          if (lastSentFeatureState.get(macroKey) !== stateSig) {
+            lastSentFeatureState.set(macroKey, stateSig);
+            for (let j = 0; j < c.glazeFids.length; j++) {
+              safeSetFeatureState(
+                { source: 'atlas-macro-pmtiles', sourceLayer: 'unbounded_glaze', id: c.glazeFids[j] },
+                { alpha },
+              );
+            }
+            for (let j = 0; j < c.fieldFids.length; j++) {
+              safeSetFeatureState(
+                { source: 'atlas-macro-pmtiles', sourceLayer: 'unbounded_field', id: c.fieldFids[j] },
+                { alpha },
+              );
+            }
+            anyUpdated = true;
           }
-          for (let j = 0; j < c.fieldFids.length; j++) {
-            map.setFeatureState({ source: 'unbounded-field-source', id: c.fieldFids[j] }, { alpha });
+          if (detailSrcId) {
+            const detKey = `det:uc:${c.cohortKey}`;
+            if (lastSentFeatureState.get(detKey) !== stateSig) {
+              lastSentFeatureState.set(detKey, stateSig);
+              for (let j = 0; j < c.glazeFids.length; j++) {
+                safeSetFeatureState(
+                  { source: detailSrcId, sourceLayer: 'unbounded_glaze', id: c.glazeFids[j] },
+                  { alpha },
+                );
+              }
+              for (let j = 0; j < c.fieldFids.length; j++) {
+                safeSetFeatureState(
+                  { source: detailSrcId, sourceLayer: 'unbounded_field', id: c.fieldFids[j] },
+                  { alpha },
+                );
+              }
+              anyUpdated = true;
+            }
           }
-          anyUpdated = true;
+        } else {
+          const cacheKey = `uc:${c.cohortKey}`;
+          if (lastSentFeatureState.get(cacheKey) !== stateSig) {
+            lastSentFeatureState.set(cacheKey, stateSig);
+            for (let j = 0; j < c.glazeFids.length; j++) {
+              safeSetFeatureState({ source: 'unbounded-glaze-source', id: c.glazeFids[j] }, { alpha });
+            }
+            for (let j = 0; j < c.fieldFids.length; j++) {
+              safeSetFeatureState({ source: 'unbounded-field-source', id: c.fieldFids[j] }, { alpha });
+            }
+            anyUpdated = true;
+          }
         }
       }
 
@@ -828,63 +1297,99 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         }
       }
 
-      // 1. Geopolitical Rendering (Zero-Flicker Static GPU Catalog + 210ms Synchronous `setFeatureState` Tween):
-      //    - Demarcated states (`boundaryMode !== 'unbounded'`): Sovereign Choropleth + Zoom-Adaptive Inland Borders
-      //    - Unbounded ancient civilizations (`boundaryMode === 'unbounded'`): Core Zone + Wider Influence Zone
-      //      + Smooth Gradient Falloff to Terra Nullius, strictly clipped beneath CARTO `water`.
-      const politySrc = map.getSource('polity-source') as maplibregl.GeoJSONSource | undefined;
-      const polityBoundarySrc = map.getSource('polity-boundary-source') as
-        | maplibregl.GeoJSONSource
-        | undefined;
-      const unboundedGlazeSrc = map.getSource('unbounded-glaze-source') as
-        | maplibregl.GeoJSONSource
-        | undefined;
-      const unboundedFieldSrc = map.getSource('unbounded-field-source') as
-        | maplibregl.GeoJSONSource
-        | undefined;
+      // 1. Geopolitical Rendering:
+      //    - Primary Path (`isPmtilesMode`): Two-Tier PMTiles (`Z0–Z4` Macro + `Z5–Z9` Epoch Detail)
+      //      driven by O(log K) `temporal_manifest.json` + synchronous `setFeatureState` (zero 3.7MB GeoJSON boot load).
+      //    - Dynamic Delta Fallback (`useDynamicGeoJsonFallback`): Client-side OSM GeoJSON catalog for runtime custom imports.
+      const manifest = latestRef.current.temporalManifest;
+      const pmtilesActive = latestRef.current.isPmtilesMode && manifest !== null;
+      setGeoTierVisibility(pmtilesActive);
 
-      const isBootWarmup =
-        !hasRenderedInitialGeo &&
-        polList.length > 0 &&
-        territories.length === 0 &&
-        !latestRef.current.loadingSnapshot.done;
-
-      if (politySrc && polityBoundarySrc && unboundedGlazeSrc && unboundedFieldSrc) {
-        if (!isBootWarmup) {
-          const catalogRebuilt = ensureStaticGeopoliticalCatalogUploaded();
-          const isImmediate = !hasRenderedInitialGeo || catalogRebuilt;
-          hasRenderedInitialGeo = true;
-          const { changed, frame } = geoGpuAnimator.syncTarget(polList, territories, fadeNow, {
-            immediate: isImmediate,
-          });
-          if (changed || catalogRebuilt) {
-            applyGeopoliticalFeatureStates(frame);
-            if (frame.isAnimating) {
-              scheduleGeopoliticalFade();
-            }
+      if (pmtilesActive && manifest) {
+        const pmtilesRebuilt = ensurePmtilesSourcesMounted(manifest, yr);
+        const isImmediate = !hasRenderedInitialGeo || pmtilesRebuilt;
+        hasRenderedInitialGeo = true;
+        const { changed, frame } = geoGpuAnimator.syncYearFromManifest(yr, fadeNow, {
+          immediate: isImmediate,
+        });
+        if (changed || pmtilesRebuilt) {
+          applyGeopoliticalFeatureStates(frame);
+          if (frame.isAnimating) {
+            scheduleGeopoliticalFade();
           }
         }
 
-        // Notify entry boot sequence once fine-grained OSM parcel geometries are pushed & rendered on the WebGL globe
         if (!initialParcelsNotifiedRef.current) {
-          const snap = latestRef.current.loadingSnapshot;
-          const parcelsReadyForYear =
-            snap.done && (polList.length === 0 || territories.length > 0 || snap.loadedIds === 0);
-          if (parcelsReadyForYear) {
-            initialParcelsNotifiedRef.current = true;
-            let notified = false;
-            const notifyRendered = () => {
-              if (notified || cancelled) return;
-              notified = true;
-              requestAnimationFrame(() => {
-                if (!cancelled) {
-                  latestRef.current.onInitialParcelsReady?.();
-                }
-              });
-            };
-            map.once('render', notifyRendered);
-            map.triggerRepaint();
-            window.setTimeout(notifyRendered, 220);
+          initialParcelsNotifiedRef.current = true;
+          let notified = false;
+          const notifyRendered = () => {
+            if (notified || cancelled) return;
+            notified = true;
+            requestAnimationFrame(() => {
+              if (!cancelled) {
+                latestRef.current.onInitialParcelsReady?.();
+              }
+            });
+          };
+          map.once('render', notifyRendered);
+          map.triggerRepaint();
+          window.setTimeout(notifyRendered, 180);
+        }
+      } else if (latestRef.current.useDynamicGeoJsonFallback) {
+        const politySrc = map.getSource('polity-source') as maplibregl.GeoJSONSource | undefined;
+        const polityBoundarySrc = map.getSource('polity-boundary-source') as
+          | maplibregl.GeoJSONSource
+          | undefined;
+        const unboundedGlazeSrc = map.getSource('unbounded-glaze-source') as
+          | maplibregl.GeoJSONSource
+          | undefined;
+        const unboundedFieldSrc = map.getSource('unbounded-field-source') as
+          | maplibregl.GeoJSONSource
+          | undefined;
+
+        const isBootWarmup =
+          !hasRenderedInitialGeo &&
+          polList.length > 0 &&
+          territories.length === 0 &&
+          !latestRef.current.loadingSnapshot.done;
+
+        if (politySrc && polityBoundarySrc && unboundedGlazeSrc && unboundedFieldSrc) {
+          if (!isBootWarmup) {
+            const catalogRebuilt = ensureStaticGeopoliticalCatalogUploaded();
+            const isImmediate = !hasRenderedInitialGeo || catalogRebuilt;
+            hasRenderedInitialGeo = true;
+            const { changed, frame } = geoGpuAnimator.syncTarget(polList, territories, fadeNow, {
+              immediate: isImmediate,
+            });
+            if (changed || catalogRebuilt) {
+              applyGeopoliticalFeatureStates(frame);
+              if (frame.isAnimating) {
+                scheduleGeopoliticalFade();
+              }
+            }
+          }
+
+          if (!initialParcelsNotifiedRef.current) {
+            const snap = latestRef.current.loadingSnapshot;
+            const parcelsReadyForYear =
+              snap.done &&
+              (polList.length === 0 || territories.length > 0 || snap.loadedIds === 0);
+            if (parcelsReadyForYear) {
+              initialParcelsNotifiedRef.current = true;
+              let notified = false;
+              const notifyRendered = () => {
+                if (notified || cancelled) return;
+                notified = true;
+                requestAnimationFrame(() => {
+                  if (!cancelled) {
+                    latestRef.current.onInitialParcelsReady?.();
+                  }
+                });
+              };
+              map.once('render', notifyRendered);
+              map.triggerRepaint();
+              window.setTimeout(notifyRendered, 220);
+            }
           }
         }
       }
@@ -1210,6 +1715,8 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
       lastPaintCache.clear();
       lastThemeNight = null;
       lastUploadedCatalogSig = '__uninit__';
+      mountedMacroManifestSig = '__uninit__';
+      mountedDetailEpochId = null;
       lastSentFeatureState.clear();
       hasRenderedInitialGeo = false;
       lastSelectedRegionSig = '__init__';
@@ -1839,6 +2346,8 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
           activeLayers: layers,
           activePolities: polList,
           activeTerritories: terrs,
+          activeTerritoryMeta: terrMeta,
+          isPmtilesMode: pmtilesOn,
         } = latestRef.current;
 
         const candidateLayers: string[] = [];
@@ -1846,13 +2355,30 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         if (layers.includes('mortality_catastrophe'))
           candidateLayers.push('mortality-epicenter-ring');
         if (layers.includes('species_discovery')) candidateLayers.push('species-points-layer');
-        const hasDemarcatedActive = polList.some((p) => !isUnboundedPolity(p)) && terrs.length > 0;
-        const hasUnboundedActive = polList.some((p) => isUnboundedPolity(p)) && terrs.length > 0;
+        const hasDemarcatedActive =
+          polList.some((p) => !isUnboundedPolity(p)) && terrMeta.length > 0;
+        const hasUnboundedActive =
+          polList.some((p) => isUnboundedPolity(p)) && terrMeta.length > 0;
         if (hasDemarcatedActive) {
-          candidateLayers.push('polity-fill');
+          if (pmtilesOn) {
+            candidateLayers.push('pmtiles-macro-polity-fill', 'pmtiles-detail-polity-fill');
+          } else {
+            candidateLayers.push('polity-fill');
+          }
         }
         if (hasUnboundedActive) {
-          candidateLayers.push('unbounded-core-glaze', 'unbounded-influence-glaze');
+          if (pmtilesOn) {
+            candidateLayers.push(
+              'pmtiles-macro-unbounded-core-glaze',
+              'pmtiles-detail-unbounded-core-glaze',
+              'pmtiles-macro-unbounded-influence-glaze',
+              'pmtiles-detail-unbounded-influence-glaze',
+              'pmtiles-macro-unbounded-sphere-fill',
+              'pmtiles-detail-unbounded-sphere-fill',
+            );
+          } else {
+            candidateLayers.push('unbounded-core-glaze', 'unbounded-influence-glaze');
+          }
         }
 
         const hitLayers = candidateLayers.filter(
@@ -1863,20 +2389,26 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
           const renderedHits = map.queryRenderedFeatures([px, py], { layers: hitLayers });
           isInteractive = renderedHits.some((feat) => {
             const lid = feat.layer.id;
-            if (lid === 'polity-fill') {
-              return hasDemarcatedActive && terrs.some((t) => t.id === feat.properties?.id);
+            if (lid.endsWith('polity-fill')) {
+              return hasDemarcatedActive && terrMeta.some((t) => t.id === feat.properties?.id);
             }
-            if (lid === 'unbounded-core-glaze' || lid === 'unbounded-influence-glaze') {
+            if (lid.endsWith('unbounded-core-glaze') || lid.endsWith('unbounded-influence-glaze')) {
               return (
                 hasUnboundedActive &&
-                terrs.some((t) => t.id === feat.properties?.id) &&
+                terrMeta.some((t) => t.id === feat.properties?.id) &&
+                polList.some((p) => isUnboundedPolity(p) && p.id === feat.properties?.polityId)
+              );
+            }
+            if (lid.endsWith('unbounded-sphere-fill')) {
+              return (
+                hasUnboundedActive &&
                 polList.some((p) => isUnboundedPolity(p) && p.id === feat.properties?.polityId)
               );
             }
             return true;
           });
         }
-        if (!isInteractive && polList.some((p) => isUnboundedPolity(p))) {
+        if (!isInteractive && !pmtilesOn && polList.some((p) => isUnboundedPolity(p))) {
           isInteractive = Boolean(hitTestUnboundedPolityAtLngLat(lng, lat, polList, terrs));
         }
 
@@ -1900,6 +2432,8 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         activeLayers: layers,
         activePolities: polList,
         activeTerritories: terrs,
+        activeTerritoryMeta: terrMeta,
+        isPmtilesMode: pmtilesOn,
       } = latestRef.current;
 
       // Priority 1: Transport route click (when active)
@@ -1972,11 +2506,20 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
       }
 
       // Priority 4: Geopolitical territory polygon or unbounded ancient sphere click -> open selected element overview popover
-      const geoClickLayers = [
-        'polity-fill',
-        'unbounded-core-glaze',
-        'unbounded-influence-glaze',
-      ].filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+      const geoClickLayers = (
+        pmtilesOn
+          ? [
+              'pmtiles-macro-polity-fill',
+              'pmtiles-detail-polity-fill',
+              'pmtiles-macro-unbounded-core-glaze',
+              'pmtiles-detail-unbounded-core-glaze',
+              'pmtiles-macro-unbounded-influence-glaze',
+              'pmtiles-detail-unbounded-influence-glaze',
+              'pmtiles-macro-unbounded-sphere-fill',
+              'pmtiles-detail-unbounded-sphere-fill',
+            ]
+          : ['polity-fill', 'unbounded-core-glaze', 'unbounded-influence-glaze']
+      ).filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
 
       if (polList.length > 0) {
         if (geoClickLayers.length > 0) {
@@ -1984,9 +2527,13 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
           const polHits = map.queryRenderedFeatures(e.point, { layers: geoClickLayers });
           const activeHit = polHits.find((feat) => {
             const props = feat.properties || {};
+            const lid = feat.layer.id;
+            if (lid.endsWith('unbounded-sphere-fill')) {
+              return polList.some((p) => isUnboundedPolity(p) && p.id === props.polityId);
+            }
             const tid = props.id;
-            if (!tid || !terrs.some((t) => t.id === tid)) return false;
-            if (feat.layer.id === 'polity-fill') {
+            if (!tid || !terrMeta.some((t) => t.id === tid)) return false;
+            if (lid.endsWith('polity-fill')) {
               return hasDemarcatedActive;
             }
             return polList.some((p) => isUnboundedPolity(p) && p.id === props.polityId);
@@ -1995,12 +2542,12 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
             const hitProps = activeHit.properties || {};
             const clickedId = hitProps.id;
             const clickedPolityId = hitProps.polityId;
-            const hitTerr = terrs.find((t) => t.id === clickedId);
+            const hitTerr = terrMeta.find((t) => t.id === clickedId);
             const ownerPol =
               polList.find((p) => p.id === clickedPolityId) ||
               (hitTerr ? resolvePolityForTerritory(hitTerr, polList) : null) ||
               polList[0];
-            const ownerCount = terrs.filter(
+            const ownerCount = terrMeta.filter(
               (t) => (resolvePolityForTerritory(t, polList) ?? polList[0]).id === ownerPol.id,
             ).length;
             latestRef.current.onSelectEntity({
@@ -2015,23 +2562,25 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
           }
         }
 
-        // Mathematical hit-test for continental Influence Zone outside discrete glaze parcels (e.g. Thessaly / Western Anatolia)
-        const hitUnboundedPol = hitTestUnboundedPolityAtLngLat(
-          e.lngLat.lng,
-          e.lngLat.lat,
-          polList,
-          terrs,
-        );
-        if (hitUnboundedPol) {
-          const ownerCount = terrs.filter(
-            (t) => (resolvePolityForTerritory(t, polList) ?? polList[0]).id === hitUnboundedPol.id,
-          ).length;
-          latestRef.current.onSelectEntity({
-            kind: 'polity',
-            phase: hitUnboundedPol,
-            regionCount: ownerCount,
-          });
-          return;
+        if (!pmtilesOn) {
+          const hitUnboundedPol = hitTestUnboundedPolityAtLngLat(
+            e.lngLat.lng,
+            e.lngLat.lat,
+            polList,
+            terrs,
+          );
+          if (hitUnboundedPol) {
+            const ownerCount = terrMeta.filter(
+              (t) =>
+                (resolvePolityForTerritory(t, polList) ?? polList[0]).id === hitUnboundedPol.id,
+            ).length;
+            latestRef.current.onSelectEntity({
+              kind: 'polity',
+              phase: hitUnboundedPol,
+              regionCount: ownerCount,
+            });
+            return;
+          }
         }
       }
     });
@@ -2054,6 +2603,14 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
         syncDataLayers,
         syncProjectedOverlays,
         syncThemePaint,
+        mountPmtilesIfReady: () => {
+          if (latestRef.current.temporalManifest && latestRef.current.isPmtilesMode) {
+            ensurePmtilesSourcesMounted(
+              latestRef.current.temporalManifest,
+              latestRef.current.currentYear,
+            );
+          }
+        },
       };
 
       cleanupInstance = () => {
@@ -2076,19 +2633,40 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     };
   }, []);
 
-  // Sync data layers whenever year, selectedRange, selectedRegion, parcel load state, or multi-select activeLayers changes
+  // Direct imperative 60Hz fast-path subscription to `timelineStore.liveYear`:
+  // Drives MapLibre `setFeatureState` GPU morphs + sliding-window PMTiles header prefetching
+  // with ZERO React re-renders of `<App />` or `<MapLibreGlobeStage />` during scrubbing!
   useEffect(() => {
+    return timelineStore.subscribeLiveYear(() => {
+      const liveYr = timelineStore.getLiveYear();
+      latestRef.current.currentYear = liveYr;
+      latestRef.current.activePolities = getActivePolityPhases(liveYr);
+      latestRef.current.activeTerritoryMeta = getActiveTerritoryRegions(liveYr);
+      if (latestRef.current.activeLayers.includes('species_discovery')) {
+        latestRef.current.activeSpecies = getActiveSpeciesDiscoveries(
+          liveYr,
+          latestRef.current.selectedRange,
+        );
+      }
+      syncApiRef.current?.syncDataLayers();
+    });
+  }, []);
+
+  // Sync data layers whenever settled props, PMTiles manifest, selectedRange, selectedRegion, or multi-select activeLayers changes
+  useEffect(() => {
+    syncApiRef.current?.mountPmtilesIfReady();
     syncApiRef.current?.syncThemePaint();
     syncApiRef.current?.syncDataLayers();
   }, [
     currentYear,
+    temporalManifest,
+    isPmtilesMode,
+    useDynamicGeoJsonFallback,
     selectedRange,
     activeLayers,
-    activePolities,
     activeTerritories,
     loadingSnapshot.done,
     loadingSnapshot.loadedIds,
-    activeSpecies,
     selectedRegion,
   ]);
 
@@ -2190,6 +2768,7 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     <div
       className="relative w-full h-full overflow-hidden bg-[#04060B]"
       data-testid={projectionMode === '3d' ? 'maplibre-globe-stage' : 'maplibre-2d-stage'}
+      data-pmtiles-mode={isPmtilesMode ? 'active' : 'fallback'}
     >
       {/* Orbital Horizon Radial Backdrop framing the 3D MapLibre Globe */}
       <div
@@ -2363,8 +2942,12 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
               const cardTransform = isCompactLeft
                 ? `translate3d(${endX}px, ${endY}px, 0) translate(-50%, -100%)`
                 : `translate3d(${endX}px, ${endY}px, 0) translate(-100%, -50%)`;
-              const polRegionCount = activeTerritories.filter(
-                (t) => (resolvePolityForTerritory(t, activePolities) ?? pol).id === pol.id,
+              const polRegionCount = getActiveTerritoryRegions(
+                latestRef.current.currentYear,
+              ).filter(
+                (t) =>
+                  (resolvePolityForTerritory(t, latestRef.current.activePolities) ?? pol).id ===
+                  pol.id,
               ).length;
 
               return (
@@ -2543,3 +3126,5 @@ export const MapLibreGlobeStage: React.FC<MapLibreGlobeStageProps> = ({
     </div>
   );
 };
+
+export const MapLibreGlobeStage = React.memo(MapLibreGlobeStageInner);

@@ -2,6 +2,10 @@ import {
   PolityPhase,
   ResolvedTerritoryFeature,
 } from '../types/history';
+import {
+  TemporalManifest,
+  TemporalManifestYearInterval,
+} from '../types/pmtilesManifest';
 import { clamp, resolvePolityForTerritory, smootherstep01 } from './geoMath';
 import { dissolveSamePolityInlandBorders } from '../services/osmBoundaryService';
 import {
@@ -987,6 +991,8 @@ export interface GeopoliticalGpuFrame {
 export class GeopoliticalGpuAnimator {
   private durationMs: number;
   private catalog: StaticGeopoliticalCatalog | null = null;
+  private manifest: TemporalManifest | null = null;
+  private boundSig = '__uninit__';
   private initialized = false;
   private lastTargetSig = '__uninit__';
 
@@ -994,22 +1000,29 @@ export class GeopoliticalGpuAnimator {
   private territoryIdByFillFid = new Map<number, string>();
   private boundaryNodes = new Map<number, ColorAlphaTweenNode>();
   private cohortNodes = new Map<string, ScalarTweenNode>();
+  private glazeFidsByCohort = new Map<string, number[]>();
+  private fieldFidsByCohort = new Map<string, number[]>();
 
   constructor(durationMs = GEOPOLITICAL_FADE_MS) {
     this.durationMs = clamp(durationMs, 80, 400);
   }
 
   public bindCatalog(catalog: StaticGeopoliticalCatalog): boolean {
-    if (this.catalog && this.catalog.catalogSig === catalog.catalogSig) {
+    const nextSig = `cat:${catalog.catalogSig}`;
+    if (this.boundSig === nextSig) {
       return false;
     }
     this.catalog = catalog;
+    this.manifest = null;
+    this.boundSig = nextSig;
     this.initialized = false;
     this.lastTargetSig = '__uninit__';
     this.fillNodes.clear();
     this.territoryIdByFillFid.clear();
     this.boundaryNodes.clear();
     this.cohortNodes.clear();
+    this.glazeFidsByCohort.clear();
+    this.fieldFidsByCohort.clear();
 
     for (const f of catalog.demarcatedFillFC.features) {
       const [r, g, b] = parseHexRgb(f.properties.fillColor);
@@ -1054,7 +1067,8 @@ export class GeopoliticalGpuAnimator {
       });
     }
 
-    for (const cohortKey of catalog.unboundedGlazeFidsByCohort.keys()) {
+    for (const [cohortKey, fids] of catalog.unboundedGlazeFidsByCohort.entries()) {
+      this.glazeFidsByCohort.set(cohortKey, fids);
       this.cohortNodes.set(cohortKey, {
         cohortKey,
         startAlpha: 0,
@@ -1064,7 +1078,8 @@ export class GeopoliticalGpuAnimator {
         animating: false,
       });
     }
-    for (const cohortKey of catalog.unboundedFieldFidsByCohort.keys()) {
+    for (const [cohortKey, fids] of catalog.unboundedFieldFidsByCohort.entries()) {
+      this.fieldFidsByCohort.set(cohortKey, fids);
       if (!this.cohortNodes.has(cohortKey)) {
         this.cohortNodes.set(cohortKey, {
           cohortKey,
@@ -1078,6 +1093,196 @@ export class GeopoliticalGpuAnimator {
     }
 
     return true;
+  }
+
+  /**
+   * Binds pre-compiled PMTiles `temporal_manifest.json` directly into the GPU state interpolator
+   * in `< 1ms` with zero 3.7MB GeoJSON download and zero client-side polygon seam dissolution.
+   */
+  public bindTemporalManifest(manifest: TemporalManifest): boolean {
+    const nextSig = `manifest:${manifest.catalogSig}`;
+    if (this.boundSig === nextSig) {
+      return false;
+    }
+    this.manifest = manifest;
+    this.catalog = null;
+    this.boundSig = nextSig;
+    this.initialized = false;
+    this.lastTargetSig = '__uninit__';
+    this.fillNodes.clear();
+    this.territoryIdByFillFid.clear();
+    this.boundaryNodes.clear();
+    this.cohortNodes.clear();
+    this.glazeFidsByCohort.clear();
+    this.fieldFidsByCohort.clear();
+
+    for (const f of manifest.fillCatalog) {
+      const [r, g, b] = parseHexRgb(f.fillColor);
+      this.territoryIdByFillFid.set(f.fid, f.id);
+      this.fillNodes.set(f.fid, {
+        fid: f.fid,
+        startAlpha: 0,
+        curAlpha: 0,
+        targetAlpha: 0,
+        startR: r,
+        startG: g,
+        startB: b,
+        curR: r,
+        curG: g,
+        curB: b,
+        targetR: r,
+        targetG: g,
+        targetB: b,
+        tweenStartMs: 0,
+        animating: false,
+      });
+    }
+
+    for (const bFeat of manifest.boundaryCatalog) {
+      const [r, g, b] = parseHexRgb(bFeat.borderColor);
+      this.boundaryNodes.set(bFeat.fid, {
+        fid: bFeat.fid,
+        startAlpha: 0,
+        curAlpha: 0,
+        targetAlpha: 0,
+        startR: r,
+        startG: g,
+        startB: b,
+        curR: r,
+        curG: g,
+        curB: b,
+        targetR: r,
+        targetG: g,
+        targetB: b,
+        tweenStartMs: 0,
+        animating: false,
+      });
+    }
+
+    for (const c of manifest.unboundedCatalog) {
+      this.glazeFidsByCohort.set(c.cohortKey, c.glazeFids);
+      this.fieldFidsByCohort.set(c.cohortKey, c.fieldFids);
+      this.cohortNodes.set(c.cohortKey, {
+        cohortKey: c.cohortKey,
+        startAlpha: 0,
+        curAlpha: 0,
+        targetAlpha: 0,
+        tweenStartMs: 0,
+        animating: false,
+      });
+    }
+
+    return true;
+  }
+
+  private lookupManifestInterval(year: number): TemporalManifestYearInterval | null {
+    if (!this.manifest) return null;
+    const list = this.manifest.yearTransitions;
+    let lo = 0;
+    let hi = list.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const item = list[mid];
+      if (year < item.fromYear) {
+        hi = mid - 1;
+      } else if (year > item.toYear) {
+        lo = mid + 1;
+      } else {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  public syncYearFromManifest(
+    year: number,
+    nowMs: number,
+    options: { immediate?: boolean } = {},
+  ): { changed: boolean; frame: GeopoliticalGpuFrame } {
+    if (!this.manifest) {
+      return {
+        changed: false,
+        frame: { fills: [], boundaries: [], unboundedCohorts: [], isAnimating: false },
+      };
+    }
+
+    const hit = this.lookupManifestInterval(Math.round(year));
+    const targetSig = hit ? hit.targetSig : 'terra_nullius';
+
+    if (this.initialized && targetSig === this.lastTargetSig && !options.immediate) {
+      return { changed: false, frame: this.sampleFrame(nowMs) };
+    }
+
+    if (this.initialized) {
+      this.advanceNodesTo(nowMs);
+    }
+
+    const isImmediate = !this.initialized || Boolean(options.immediate);
+    this.initialized = true;
+    this.lastTargetSig = targetSig;
+
+    const desiredFillByFid = new Map<number, { alpha: number; rgb: [number, number, number] }>();
+    const desiredBoundaryByFid = new Map<
+      number,
+      { alpha: number; rgb: [number, number, number] }
+    >();
+
+    if (hit) {
+      for (let i = 0; i < hit.fills.length; i++) {
+        const f = hit.fills[i];
+        desiredFillByFid.set(f.fid, {
+          alpha: f.alpha,
+          rgb: parseHexRgb(f.fillColor),
+        });
+      }
+      for (let i = 0; i < hit.boundaries.length; i++) {
+        const b = hit.boundaries[i];
+        desiredBoundaryByFid.set(b.fid, {
+          alpha: b.alpha,
+          rgb: parseHexRgb(b.borderColor),
+        });
+      }
+    }
+
+    for (const [fid, node] of this.fillNodes.entries()) {
+      const desired = desiredFillByFid.get(fid);
+      this.retargetColorAlphaNode(
+        node,
+        desired ? desired.alpha : 0,
+        desired ? desired.rgb : null,
+        nowMs,
+        isImmediate,
+      );
+    }
+
+    for (const [fid, node] of this.boundaryNodes.entries()) {
+      const desired = desiredBoundaryByFid.get(fid);
+      this.retargetColorAlphaNode(
+        node,
+        desired ? desired.alpha : 0,
+        desired ? desired.rgb : null,
+        nowMs,
+        isImmediate,
+      );
+    }
+
+    const activeCohortKey = hit?.unboundedCohortKey ?? null;
+    for (const [cohortKey, node] of this.cohortNodes.entries()) {
+      const nextAlpha = cohortKey === activeCohortKey ? 1 : 0;
+      if (isImmediate) {
+        node.startAlpha = nextAlpha;
+        node.curAlpha = nextAlpha;
+        node.targetAlpha = nextAlpha;
+        node.animating = false;
+      } else if (Math.abs(nextAlpha - node.targetAlpha) > 1e-4) {
+        node.startAlpha = node.curAlpha;
+        node.targetAlpha = nextAlpha;
+        node.tweenStartMs = nowMs;
+        node.animating = Math.abs(node.targetAlpha - node.curAlpha) > 1e-4;
+      }
+    }
+
+    return { changed: true, frame: this.buildFrame() };
   }
 
   public syncTarget(
@@ -1314,7 +1519,7 @@ export class GeopoliticalGpuAnimator {
   }
 
   private buildFrame(): GeopoliticalGpuFrame {
-    if (!this.catalog) {
+    if (!this.catalog && !this.manifest) {
       return { fills: [], boundaries: [], unboundedCohorts: [], isAnimating: false };
     }
 
@@ -1345,8 +1550,8 @@ export class GeopoliticalGpuAnimator {
       if (node.animating) anyAnimating = true;
       unboundedCohorts.push({
         cohortKey,
-        glazeFids: this.catalog.unboundedGlazeFidsByCohort.get(cohortKey) ?? [],
-        fieldFids: this.catalog.unboundedFieldFidsByCohort.get(cohortKey) ?? [],
+        glazeFids: this.glazeFidsByCohort.get(cohortKey) ?? [],
+        fieldFids: this.fieldFidsByCohort.get(cohortKey) ?? [],
         alpha: +node.curAlpha.toFixed(4),
       });
     }

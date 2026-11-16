@@ -12,6 +12,7 @@ import { onRequestGet as onDataSchemaGet } from '../../functions/api/data/schema
 import { onRequestPost as onDataValidatePost } from '../../functions/api/data/validate';
 import { onRequestGet as onOsmBoundariesGet } from '../../functions/api/osm-boundaries';
 import { onRequestGet as onOverviewConfigGet } from '../../functions/api/overview-config';
+import { onRequestPost as onSpatialDossierPost } from '../../functions/api/spatial-dossier';
 import {
   buildNominatimSearchUrl,
   buildOverpassAdminQuery,
@@ -135,7 +136,7 @@ test('Cloudflare Pages Functions (functions/, src/edge/, src/shared/) contain ze
 
   // Bundle all Cloudflare Pages Functions entrypoints using esbuild with Worker/Browser conditions
   const functionEntries = listTsFilesRecursively(path.join(rootDir, 'functions'));
-  assert.equal(functionEntries.length, 9, 'Expected _middleware + 8 API Pages Functions');
+  assert.equal(functionEntries.length, 10, 'Expected _middleware + 9 API Pages Functions');
 
   const bundleResult = await esbuild.build({
     entryPoints: functionEntries,
@@ -149,7 +150,7 @@ test('Cloudflare Pages Functions (functions/, src/edge/, src/shared/) contain ze
   });
 
   assert.equal(bundleResult.errors.length, 0);
-  assert.equal(bundleResult.outputFiles.length, 9);
+  assert.equal(bundleResult.outputFiles.length, 10);
 });
 
 test('Cloudflare Pages Functions middleware, KV-backed data import/export, overview-preview, OSM KV cache, and AI chat work end-to-end', async () => {
@@ -502,6 +503,83 @@ test('Cloudflare Pages Functions middleware, KV-backed data import/export, overv
     storage,
   );
   assert.equal(deprecatedModelRes.status, 400);
+
+  // 6c. POST /api/spatial-dossier computes quantitative sovereignty breakdown & citations
+  const dossierRes = await onSpatialDossierPost(
+    createPagesContext(
+      new Request('https://atlas.pages.dev/api/spatial-dossier', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'en',
+          currentYear: 2,
+          selectedRange: [-20, 8],
+          activeLayers: ['population_density', 'night_lights'],
+          selectedRegion: {
+            kind: 'bbox',
+            nameZh: 'Guanzhong',
+            bbox: { minLon: 108.0, minLat: 33.9, maxLon: 109.6, maxLat: 34.8 },
+          },
+        }),
+      }),
+      env,
+    ),
+  );
+  assert.equal(dossierRes.status, 200);
+  const dossierJson = (await dossierRes.json()) as any;
+  assert.equal(dossierJson.scope, 'region');
+  assert.equal(dossierJson.sovereigntyBreakdown.length, 1);
+  assert.equal(dossierJson.sovereigntyBreakdown[0].polityId, 'western_han_chang_an');
+  assert.equal(dossierJson.sovereigntyBreakdown[0].sharePct, 100);
+  assert.equal(dossierJson.metrics.peakDensityPerKm2, 380);
+  assert.ok(dossierJson.primaryCitations.includes('Book of Han (Hanshu) ch. 28'));
+
+  // 6d. POST /api/chat with stream: true emits SSE meta, delta chunks, and done frame
+  const sseChatRes = await handleChatRequest(
+    new Request('https://atlas.pages.dev/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: 'en',
+        stream: true,
+        message: 'Stream Guanzhong analysis.',
+        mapState: {
+          currentYear: 2,
+          activeLayers: ['population_density'],
+          selectedRegion: {
+            kind: 'bbox',
+            nameZh: 'Guanzhong',
+            bbox: { minLon: 108.0, minLat: 33.9, maxLon: 109.6, maxLat: 34.8 },
+          },
+        },
+      }),
+    }),
+    { ...env, GEMINI_API_KEY: 'test-edge-key' },
+    storage,
+    {
+      async *generateReplyStreamFn() {
+        yield 'Chang’an reached ';
+        yield '~380 pers./km² ';
+        yield 'in 2 CE.';
+      },
+    },
+  );
+  assert.equal(sseChatRes.status, 200);
+  assert.match(sseChatRes.headers.get('Content-Type') || '', /text\/event-stream/);
+  const sseRaw = await sseChatRes.text();
+  const sseFrames = sseRaw
+    .split('\n\n')
+    .map((block) => block.trim())
+    .filter((block) => block.startsWith('data:'))
+    .map((block) => JSON.parse(block.slice(5).trim()));
+  assert.equal(sseFrames[0].type, 'meta');
+  assert.equal(sseFrames[0].contextMode, 'region');
+  const deltaJoined = sseFrames
+    .filter((f) => f.type === 'delta')
+    .map((f) => f.text)
+    .join('');
+  assert.equal(deltaJoined, 'Chang’an reached ~380 pers./km² in 2 CE.');
+  assert.equal(sseFrames[sseFrames.length - 1].type, 'done');
 
   // 7. GET /api/osm-boundaries caches geometries into `OSM_CACHE_KV` and sets Edge CDN Cache-Control
   const osmFetchRes = await handleOsmBoundariesRequest(

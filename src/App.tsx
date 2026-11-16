@@ -10,11 +10,12 @@ import { RegionOverviewChatSidebar } from './components/RegionOverviewChatSideba
 import { MapLibreGlobeStage } from './map/MapLibreGlobeStage';
 import { useOsmResolvedTerritories } from './services/osmBoundaryService';
 import {
-  getAtlasDatasetPresets,
+  getRuntimeImportedBundle,
   setBackendDatasetsBundle,
   setRuntimeImportedBundle,
   subscribeAtlasDataLayer,
 } from './shared/atlasDataLayer';
+import { timelineStore, useSettledYear } from './store/timelineStore';
 import {
   AiChannelConfig,
   AppLanguage,
@@ -84,11 +85,8 @@ export default function App() {
     }
   });
 
-  // Initial year derived from the unified data layer
-  const [currentYear, setCurrentYear] = useState<number>(() => {
-    const firstPreset = getAtlasDatasetPresets()[0];
-    return firstPreset ? firstPreset.defaultYear : -454;
-  });
+  // Settled year subscribed via DualRateTimelineStore: throttled during 60Hz scrubbing so `<App />` does 0 redundant re-renders
+  const currentYear = useSettledYear();
   const [selectedRange, setSelectedRange] = useState<TimeRangeSelection>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<1 | 5>(1);
@@ -159,7 +157,13 @@ export default function App() {
   const [parcelsRendered, setParcelsRendered] = useState<boolean>(false);
   const [minBootElapsed, setMinBootElapsed] = useState<boolean>(false);
 
-  const { loadingSnapshot: osmSnapshot } = useOsmResolvedTerritories(currentYear);
+  const hasRuntimeCustomGeo = Boolean(
+    getRuntimeImportedBundle()?.territories?.length ||
+      getRuntimeImportedBundle()?.polities?.length,
+  );
+  const { loadingSnapshot: osmSnapshot } = useOsmResolvedTerritories(currentYear, {
+    enabled: hasRuntimeCustomGeo,
+  });
 
   // Minimum optical calibration settle (420ms) + airgapped failsafe timeout (8500ms)
   useEffect(() => {
@@ -252,15 +256,19 @@ export default function App() {
     if (!isPlaying || isIntroRoute) return;
     const intervalMs = playbackSpeed === 5 ? 90 : 320;
     const timer = window.setInterval(() => {
-      setCurrentYear((prev) => {
-        const { nextYear, reachedGlobalEnd } = stepHistoricalYearWithLoop(prev, 1, selectedRange);
-        if (reachedGlobalEnd) {
-          setIsPlaying(false);
-        }
-        return nextYear;
+      const prev = timelineStore.getLiveYear();
+      const { nextYear, reachedGlobalEnd } = stepHistoricalYearWithLoop(prev, 1, selectedRange);
+      timelineStore.setYear(nextYear, {
+        immediateSettled: reachedGlobalEnd || playbackSpeed === 1,
       });
+      if (reachedGlobalEnd) {
+        setIsPlaying(false);
+      }
     }, intervalMs);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      timelineStore.flushSettledNow();
+    };
   }, [isPlaying, playbackSpeed, selectedRange, isIntroRoute]);
 
   // Smoothly update or dismiss open polity inspector popover across regime changes & polity demise
@@ -322,10 +330,9 @@ export default function App() {
     if (range) {
       const rStart = Math.min(range[0], range[1]);
       const rEnd = Math.max(range[0], range[1]);
-      setCurrentYear((prev) => {
-        const clamped = clamp(prev, rStart, rEnd);
-        return clamped === 0 ? -1 : clamped;
-      });
+      const prev = timelineStore.getLiveYear();
+      const clamped = clamp(prev, rStart, rEnd);
+      timelineStore.setYear(clamped === 0 ? -1 : clamped, { immediateSettled: true });
     }
   }, []);
 
@@ -550,12 +557,10 @@ export default function App() {
       {/* Bottom Collapsible Precision Optical Chronometer */}
       <GlobalTimelineDock
         language={language}
-        currentYear={currentYear}
         selectedRange={selectedRange}
         isPlaying={isPlaying}
         playbackSpeed={playbackSpeed}
         sidebarOpen={spaceStage === 'earth' && sidebarOpen}
-        onChangeYear={setCurrentYear}
         onChangeSelectedRange={handleChangeSelectedRange}
         onTogglePlay={() => setIsPlaying((p) => !p)}
         onToggleSpeed={() => setPlaybackSpeed((s) => (s === 1 ? 5 : 1))}

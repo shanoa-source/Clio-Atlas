@@ -2,12 +2,15 @@ import { GoogleGenAI } from '@google/genai';
 import {
   getBasePolityLayerName,
   getOverlayLayerName,
+  localizePolity,
   normalizeAppLanguage,
 } from '../i18n/translations';
 import {
   computeDatasetYearBounds,
   getAtlasDatasetPresets,
   getBackendDetectedDatasetSummary,
+  getPolityPhases,
+  getTerritoryRegions,
 } from '../shared/atlasDataLayer';
 import {
   BUNDLE_COLLECTION_KEYS,
@@ -20,14 +23,26 @@ import {
 } from '../shared/dataValidator';
 import {
   AppLanguage,
+  AtlasImportBundle,
+  BookListItem,
   GeoBBox,
+  ImportedPolityRecord,
+  ImportedTerritoryRecord,
   MapRegionSelection,
   OverlayLayerId,
+  RegionOverviewData,
   TimeRangeSelection,
 } from '../types/history';
 import {
+  SpatialDossierResponse,
+  SpatialSovereigntyShare,
+} from '../types/pmtilesManifest';
+import { resolvePolityForTerritory } from '../utils/geoMath';
+import {
+  bboxesOverlap,
   extractRegionOverview,
   formatContextForPrompt,
+  isPointInRegionSelection,
 } from '../utils/regionSelector';
 import { OsmEdgeServiceOptions, resolveOsmBoundariesOnEdge } from './osmEdgeService';
 import { createEdgeStorageAdapter } from './storage';
@@ -383,6 +398,259 @@ export async function handleOverviewPreviewRequest(
   });
 }
 
+function intervalsOverlapLocal(
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+): boolean {
+  return Math.max(aStart, bStart) <= Math.min(aEnd, bEnd);
+}
+
+function buildSpatialDossier(params: {
+  overview: RegionOverviewData;
+  selectedRegion: MapRegionSelection | null;
+  bundle?: AtlasImportBundle;
+  books: BookListItem[];
+  language: AppLanguage;
+}): SpatialDossierResponse {
+  const { overview, selectedRegion, bundle, books, language } = params;
+  const [wStart, wEnd] = overview.timeWindow;
+  const allPolities: ImportedPolityRecord[] = getPolityPhases(bundle);
+  const allTerritories: ImportedTerritoryRecord[] = getTerritoryRegions(bundle);
+
+  const polityById = new Map<string, ImportedPolityRecord>();
+  for (const p of allPolities) {
+    polityById.set(p.id, p);
+  }
+
+  const matchedTerritories = allTerritories.filter((reg) => {
+    if (!intervalsOverlapLocal(reg.validFrom, reg.validTo, wStart, wEnd)) return false;
+    if (!selectedRegion) return true;
+    if (selectedRegion.kind === 'territory') {
+      return reg.id === selectedRegion.territoryId;
+    }
+    const approxBox = reg.approxBBox;
+    if (!approxBox) return false;
+    if (selectedRegion.kind === 'circle') {
+      const cx = (approxBox.minLon + approxBox.maxLon) * 0.5;
+      const cy = (approxBox.minLat + approxBox.maxLat) * 0.5;
+      return (
+        isPointInRegionSelection(cx, cy, selectedRegion, 0.3) ||
+        bboxesOverlap(approxBox, selectedRegion.bbox)
+      );
+    }
+    return bboxesOverlap(approxBox, selectedRegion.bbox);
+  });
+
+  const groupMap = new Map<
+    string,
+    {
+      polityId: string;
+      polityName: string;
+      representativeColor: string;
+      territoryCount: number;
+      coreCount: number;
+      alliedCount: number;
+    }
+  >();
+
+  const activeWindowPolities = allPolities.filter((p) =>
+    intervalsOverlapLocal(p.startYear, p.endYear, wStart, wEnd),
+  );
+
+  for (const terr of matchedTerritories) {
+    const windowTerrPolities = activeWindowPolities.filter((p) =>
+      intervalsOverlapLocal(p.startYear, p.endYear, terr.validFrom, terr.validTo),
+    );
+    let polity: ImportedPolityRecord | undefined =
+      resolvePolityForTerritory(
+        terr,
+        windowTerrPolities.length > 0 ? windowTerrPolities : activeWindowPolities,
+      ) ?? undefined;
+    if (!polity && terr.polityId) {
+      polity = polityById.get(terr.polityId);
+    }
+
+    const polityId = polity?.id ?? terr.polityId ?? 'unassigned';
+    const polityName = polity
+      ? language === 'en'
+        ? polity.nameEn || localizePolity(polity, 'en').name
+        : language === 'de'
+          ? polity.nameDe || polity.nameEn || localizePolity(polity, 'de').name
+          : localizePolity(polity, 'zh').name
+      : language === 'en'
+        ? 'Independent / Unassigned'
+        : language === 'de'
+          ? 'Unabhängig / Unzugeordnet'
+          : '独立城邦 / 未归属辖区';
+    const representativeColor = polity?.representativeColor ?? '#38BDF8';
+
+    let entry = groupMap.get(polityId);
+    if (!entry) {
+      entry = {
+        polityId,
+        polityName,
+        representativeColor,
+        territoryCount: 0,
+        coreCount: 0,
+        alliedCount: 0,
+      };
+      groupMap.set(polityId, entry);
+    }
+    entry.territoryCount += 1;
+    if (terr.tier === 'metropolis') {
+      entry.coreCount += 1;
+    } else {
+      entry.alliedCount += 1;
+    }
+  }
+
+  const totalTerrCount = Math.max(1, matchedTerritories.length);
+  const sovereigntyBreakdown: SpatialSovereigntyShare[] = Array.from(groupMap.values())
+    .sort((a, b) => b.territoryCount - a.territoryCount || a.polityId.localeCompare(b.polityId))
+    .map((g) => ({
+      ...g,
+      sharePct: Math.round((g.territoryCount / totalTerrCount) * 1000) / 10,
+    }));
+
+  const overlappingPolities = allPolities.filter((p) => {
+    if (!intervalsOverlapLocal(p.startYear, p.endYear, wStart, wEnd)) return false;
+    if (!selectedRegion) return true;
+    if (isPointInRegionSelection(p.capitalCoords[0], p.capitalCoords[1], selectedRegion, 0.4)) {
+      return true;
+    }
+    return groupMap.has(p.id);
+  });
+
+  const citationSet = new Set<string>();
+  for (const ev of overview.events) {
+    if (ev.sourceCitation && ev.sourceCitation.trim()) {
+      citationSet.add(ev.sourceCitation.trim());
+    }
+  }
+  for (const b of books) {
+    if (!b || !b.title) continue;
+    if (
+      typeof b.startYear === 'number' &&
+      typeof b.endYear === 'number' &&
+      !intervalsOverlapLocal(b.startYear, b.endYear, wStart, wEnd)
+    ) {
+      continue;
+    }
+    citationSet.add(b.author ? `${b.title} (${b.author})` : b.title);
+  }
+
+  return {
+    scope: overview.hasSelection ? 'region' : 'global',
+    regionTitle: overview.regionTitleZh,
+    timeWindow: overview.timeWindow,
+    sovereigntyBreakdown,
+    regimeTransitionsCount: overlappingPolities.length,
+    metrics: {
+      territoryCount: matchedTerritories.length,
+      peakDensityPerKm2: overview.metrics.peakDensityPerKm2,
+      peakNightLightPct: overview.metrics.peakNightLightPct,
+      totalAnnualVoyages: overview.metrics.totalAnnualVoyages,
+      totalEstimatedDeaths: overview.metrics.totalEstimatedDeaths,
+      speciesCount: overview.metrics.speciesCount,
+    },
+    primaryCitations: Array.from(citationSet).slice(0, 12),
+  };
+}
+
+/**
+ * `POST /api/spatial-dossier` — Quantitative Sovereignty Share & Spatio-Temporal Dossier Endpoint
+ */
+export async function handleSpatialDossierRequest(
+  request: Request,
+  env: EdgeEnv = {},
+  storage: AtlasStorageAdapter = createEdgeStorageAdapter(env),
+): Promise<Response> {
+  const body = (await safeParseJsonBody(request)) ?? {};
+  const language: AppLanguage = normalizeAppLanguage(body.language);
+  const defaultYear =
+    getAtlasDatasetPresets()[0]?.defaultYear ?? computeDatasetYearBounds()?.minYear ?? 1;
+  const currentYear =
+    typeof body.currentYear === 'number' && Number.isFinite(body.currentYear)
+      ? Math.round(body.currentYear)
+      : defaultYear;
+  const selectedRange: TimeRangeSelection =
+    Array.isArray(body.selectedRange) &&
+    body.selectedRange.length === 2 &&
+    typeof body.selectedRange[0] === 'number' &&
+    typeof body.selectedRange[1] === 'number'
+      ? [body.selectedRange[0], body.selectedRange[1]]
+      : null;
+  const activeLayers: OverlayLayerId[] = Array.isArray(body.activeLayers)
+    ? body.activeLayers.filter((x: unknown): x is OverlayLayerId => typeof x === 'string')
+    : [];
+  const selectedRegion: MapRegionSelection | null = isValidRegionSelection(body.selectedRegion)
+    ? body.selectedRegion
+    : null;
+
+  const snapshot = await storage.getSnapshot();
+  const { books, customEvents, bundle } = resolveExternalConfigFromSnapshot(snapshot, language);
+
+  const overview = extractRegionOverview({
+    currentYear,
+    selectedRange,
+    activeLayers,
+    selectedRegion,
+    customEvents,
+    importedBundle: bundle,
+    language,
+  });
+
+  const dossier = buildSpatialDossier({
+    overview,
+    selectedRegion,
+    bundle,
+    books,
+    language,
+  });
+
+  return jsonResponse(dossier);
+}
+
+function formatGeminiUserFacingError(err: any, language: AppLanguage): string {
+  const msg = String(err?.message || err || '');
+  let userFacingError =
+    language === 'en'
+      ? 'AI service request failed. Please try again.'
+      : language === 'de'
+        ? 'KI-Anfrage fehlgeschlagen. Bitte erneut versuchen.'
+        : 'AI 服务请求失败，请稍后重试。';
+  if (
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('PERMISSION_DENIED') ||
+    msg.includes('API key not valid') ||
+    err?.status === 403
+  ) {
+    userFacingError =
+      language === 'en'
+        ? 'Invalid or unauthorized Gemini API key. Check your Custom API Key or server GEMINI_API_KEY.'
+        : language === 'de'
+          ? 'Ungültiger Gemini-API-Schlüssel. Bitte prüfen Sie Ihren API-Schlüssel.'
+          : 'Gemini API 密钥无效或权限不足，请检查自定义 API Key 或服务端 GEMINI_API_KEY 配置。';
+  } else if (msg.includes('RESOURCE_EXHAUSTED') || err?.status === 429) {
+    userFacingError =
+      language === 'en'
+        ? 'API quota exceeded (429). Please retry shortly or configure a higher-quota key.'
+        : language === 'de'
+          ? 'API-Kontingent erschöpft (429). Bitte später erneut versuchen.'
+          : '当前 API 调用配额已达上限（429），请稍后重试或切换高配额密钥。';
+  } else if (msg) {
+    userFacingError =
+      language === 'en'
+        ? `AI request error: ${msg.slice(0, 180)}`
+        : language === 'de'
+          ? `KI-Fehler: ${msg.slice(0, 180)}`
+          : `AI 对话请求异常：${msg.slice(0, 180)}`;
+  }
+  return userFacingError;
+}
+
 export interface ChatHandlerOptions {
   generateReplyFn?: (params: {
     apiKey: string;
@@ -392,10 +660,19 @@ export interface ChatHandlerOptions {
     systemInstruction: string;
     contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>;
   }) => Promise<string>;
+  generateReplyStreamFn?: (params: {
+    apiKey: string;
+    baseUrl?: string;
+    model: string;
+    channelMode: 'default' | 'custom';
+    systemInstruction: string;
+    contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>;
+  }) => AsyncIterable<string>;
 }
 
 /**
  * `POST /api/chat` — Region-Aware & Multi-Layer Coupled Historical AI Chat Endpoint
+ * Supports both JSON response (default) and Server-Sent Events (`stream: true`).
  */
 export async function handleChatRequest(
   request: Request,
@@ -406,6 +683,7 @@ export async function handleChatRequest(
   const body = (await safeParseJsonBody(request)) ?? {};
   const mapState = body?.mapState ?? {};
   const language: AppLanguage = normalizeAppLanguage(body?.language ?? mapState.language);
+  const wantStream = body?.stream === true;
 
   try {
     const rawMessage = typeof body?.message === 'string' ? body.message.trim() : '';
@@ -532,7 +810,28 @@ export async function handleChatRequest(
       language,
     });
 
-    const structuredContext = formatContextForPrompt(overview, books, language);
+    const dossier = buildSpatialDossier({
+      overview,
+      selectedRegion,
+      bundle,
+      books,
+      language,
+    });
+
+    const sovereigntyLine =
+      dossier.sovereigntyBreakdown.length > 0
+        ? dossier.sovereigntyBreakdown
+            .map(
+              (s) =>
+                `${s.polityName}: ${s.sharePct}% (${s.territoryCount} parcels: ${s.coreCount} core / ${s.alliedCount} allied)`,
+            )
+            .join('; ')
+        : '';
+
+    const baseStructuredContext = formatContextForPrompt(overview, books, language);
+    const structuredContext = sovereigntyLine
+      ? `${baseStructuredContext}\n\n[Spatial Sovereignty Share]\n- ${sovereigntyLine}`
+      : baseStructuredContext;
 
     const overlaidLabels = activeLayers
       .map((id) => getOverlayLayerName(id, language))
@@ -626,6 +925,111 @@ export async function handleChatRequest(
       ],
     });
 
+    const fallbackReply =
+      language === 'en'
+        ? 'No valid response was generated. Please try again.'
+        : language === 'de'
+          ? 'Keine gültige Antwort generiert. Bitte erneut versuchen.'
+          : '未生成有效回答，请稍后重试。';
+
+    if (wantStream) {
+      const encoder = new TextEncoder();
+      const sendSse = (
+        controller: ReadableStreamDefaultController<Uint8Array>,
+        payload: Record<string, unknown>,
+      ) => {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+      };
+
+      const readable = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          try {
+            sendSse(controller, {
+              type: 'meta',
+              modelUsed: effectiveModel,
+              channelMode,
+              contextMode: hasSelectedRegion ? 'region' : 'global',
+              regionTitleZh: overview.regionTitleZh,
+              activeLayerSummaryZh: overlaidLabels || baseLayerLabel,
+              matchedEventCount: overview.events.length,
+              language,
+            });
+
+            let fullText = '';
+            if (options.generateReplyStreamFn) {
+              for await (const chunk of options.generateReplyStreamFn({
+                apiKey,
+                baseUrl: effectiveBaseUrl,
+                model: effectiveModel,
+                channelMode,
+                systemInstruction,
+                contents,
+              })) {
+                if (chunk) {
+                  fullText += chunk;
+                  sendSse(controller, { type: 'delta', text: chunk });
+                }
+              }
+            } else if (options.generateReplyFn) {
+              const singleText = (
+                await options.generateReplyFn({
+                  apiKey,
+                  baseUrl: effectiveBaseUrl,
+                  model: effectiveModel,
+                  channelMode,
+                  systemInstruction,
+                  contents,
+                })
+              ).trim();
+              fullText = singleText;
+              if (singleText) {
+                sendSse(controller, { type: 'delta', text: singleText });
+              }
+            } else {
+              const ai = createEdgeGeminiClient(apiKey, effectiveBaseUrl);
+              const responseStream = await ai.models.generateContentStream({
+                model: effectiveModel,
+                contents,
+                config: {
+                  systemInstruction,
+                },
+              });
+              for await (const chunk of responseStream) {
+                const delta = chunk.text ?? '';
+                if (delta) {
+                  fullText += delta;
+                  sendSse(controller, { type: 'delta', text: delta });
+                }
+              }
+            }
+
+            const finalText = fullText.trim() || fallbackReply;
+            if (!fullText.trim()) {
+              sendSse(controller, { type: 'delta', text: fallbackReply });
+            }
+            sendSse(controller, { type: 'done', reply: finalText });
+          } catch (streamErr: any) {
+            sendSse(controller, {
+              type: 'error',
+              error: formatGeminiUserFacingError(streamErr, language),
+            });
+          } finally {
+            controller.close();
+          }
+        },
+      });
+
+      return new Response(readable, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          ...CORS_HEADERS,
+        },
+      });
+    }
+
     let replyText = '';
     if (options.generateReplyFn) {
       replyText = (
@@ -650,13 +1054,6 @@ export async function handleChatRequest(
       replyText = (response.text ?? '').trim();
     }
 
-    const fallbackReply =
-      language === 'en'
-        ? 'No valid response was generated. Please try again.'
-        : language === 'de'
-          ? 'Keine gültige Antwort generiert. Bitte erneut versuchen.'
-          : '未生成有效回答，请稍后重试。';
-
     return jsonResponse({
       reply: replyText || fallbackReply,
       modelUsed: effectiveModel,
@@ -668,41 +1065,7 @@ export async function handleChatRequest(
       language,
     });
   } catch (err: any) {
-    const msg = String(err?.message || err || '');
-    let userFacingError =
-      language === 'en'
-        ? 'AI service request failed. Please try again.'
-        : language === 'de'
-          ? 'KI-Anfrage fehlgeschlagen. Bitte erneut versuchen.'
-          : 'AI 服务请求失败，请稍后重试。';
-    if (
-      msg.includes('API_KEY_INVALID') ||
-      msg.includes('PERMISSION_DENIED') ||
-      msg.includes('API key not valid') ||
-      err?.status === 403
-    ) {
-      userFacingError =
-        language === 'en'
-          ? 'Invalid or unauthorized Gemini API key. Check your Custom API Key or server GEMINI_API_KEY.'
-          : language === 'de'
-            ? 'Ungültiger Gemini-API-Schlüssel. Bitte prüfen Sie Ihren API-Schlüssel.'
-            : 'Gemini API 密钥无效或权限不足，请检查自定义 API Key 或服务端 GEMINI_API_KEY 配置。';
-    } else if (msg.includes('RESOURCE_EXHAUSTED') || err?.status === 429) {
-      userFacingError =
-        language === 'en'
-          ? 'API quota exceeded (429). Please retry shortly or configure a higher-quota key.'
-          : language === 'de'
-            ? 'API-Kontingent erschöpft (429). Bitte später erneut versuchen.'
-            : '当前 API 调用配额已达上限（429），请稍后重试或切换高配额密钥。';
-    } else if (msg) {
-      userFacingError =
-        language === 'en'
-          ? `AI request error: ${msg.slice(0, 180)}`
-          : language === 'de'
-            ? `KI-Fehler: ${msg.slice(0, 180)}`
-            : `AI 对话请求异常：${msg.slice(0, 180)}`;
-    }
-    return jsonResponse({ error: userFacingError }, 500);
+    return jsonResponse({ error: formatGeminiUserFacingError(err, language) }, 500);
   }
 }
 

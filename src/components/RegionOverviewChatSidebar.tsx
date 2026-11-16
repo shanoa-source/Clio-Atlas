@@ -27,6 +27,7 @@ import {
   getShortPolityLayerName,
   UI_TEXT,
 } from '../i18n/translations';
+import { SpatialDossierResponse } from '../types/pmtilesManifest';
 import { formatDisplayModelName } from '../utils/aiChannelStorage';
 
 interface RegionOverviewChatSidebarProps {
@@ -202,11 +203,39 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [spatialDossier, setSpatialDossier] = useState<SpatialDossierResponse | null>(null);
   const messageEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, isSending]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    fetch('/api/spatial-dossier', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        language,
+        currentYear,
+        selectedRange,
+        activeLayers,
+        selectedRegion,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: SpatialDossierResponse | null) => {
+        if (!controller.signal.aborted && data && Array.isArray(data.sovereigntyBreakdown)) {
+          setSpatialDossier(data);
+        }
+      })
+      .catch(() => {
+        // Ignore aborted or offline dossier fetch; client overview remains authoritative
+      });
+    return () => controller.abort();
+  }, [isOpen, language, currentYear, selectedRange, activeLayers, selectedRegion]);
 
   const overlaidFocusLabel = useMemo(() => {
     if (activeLayers.length === 0) return getShortPolityLayerName(language);
@@ -251,6 +280,8 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
     setInputText('');
     setIsSending(true);
 
+    const streamMsgId = `m_${Date.now()}`;
+
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -258,6 +289,7 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
         body: JSON.stringify({
           message: trimmed,
           language,
+          stream: true,
           history: priorHistory,
           aiConfig:
             aiConfig.mode === 'custom'
@@ -278,34 +310,124 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
         }),
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('text/event-stream') || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data?.error || `HTTP ${res.status}`);
+        }
+
+        const layerSummary = String(data.activeLayerSummaryZh || overlaidFocusLabel);
+        const regionSummary =
+          data.contextMode === 'region'
+            ? `${String(data.regionTitleZh || overview.regionTitleZh)} · ${layerSummary}`
+            : `${ui.globalTimelineBadge} · ${layerSummary}`;
+
+        const modelMsg: ChatMessage = {
+          id: streamMsgId,
+          role: 'model',
+          text: String(data.reply || ''),
+          contextMode: data.contextMode === 'region' ? 'region' : 'global',
+          regionLabel: regionSummary,
+          modelUsed: typeof data.modelUsed === 'string' ? data.modelUsed : undefined,
+        };
+        setMessages((prev) => [...prev, modelMsg]);
+        return;
       }
 
-      const layerSummary = String(data.activeLayerSummaryZh || overlaidFocusLabel);
-      const regionSummary =
-        data.contextMode === 'region'
-          ? `${String(data.regionTitleZh || overview.regionTitleZh)} · ${layerSummary}`
-          : `${ui.globalTimelineBadge} · ${layerSummary}`;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      let insertedBubble = false;
 
-      const modelMsg: ChatMessage = {
-        id: `m_${Date.now()}`,
-        role: 'model',
-        text: String(data.reply || ''),
-        contextMode: data.contextMode === 'region' ? 'region' : 'global',
-        regionLabel: regionSummary,
-        modelUsed: typeof data.modelUsed === 'string' ? data.modelUsed : undefined,
+      const ensureOrUpdateStreamBubble = (
+        updater: (existing: ChatMessage) => ChatMessage,
+      ) => {
+        setMessages((prev) => {
+          const idx = prev.findIndex((m) => m.id === streamMsgId);
+          if (idx === -1) {
+            insertedBubble = true;
+            return [
+              ...prev,
+              updater({
+                id: streamMsgId,
+                role: 'model',
+                text: '',
+                contextMode: overview.hasSelection ? 'region' : 'global',
+                regionLabel: `${
+                  overview.hasSelection ? overview.regionTitleZh : ui.globalTimelineBadge
+                } · ${overlaidFocusLabel}`,
+              }),
+            ];
+          }
+          const next = [...prev];
+          next[idx] = updater(next[idx]);
+          return next;
+        });
       };
-      setMessages((prev) => [...prev, modelMsg]);
+
+      const handleSsePayload = (payload: any) => {
+        if (!payload || typeof payload !== 'object') return;
+        if (payload.type === 'meta') {
+          const layerSummary = String(payload.activeLayerSummaryZh || overlaidFocusLabel);
+          const regionSummary =
+            payload.contextMode === 'region'
+              ? `${String(payload.regionTitleZh || overview.regionTitleZh)} · ${layerSummary}`
+              : `${ui.globalTimelineBadge} · ${layerSummary}`;
+          ensureOrUpdateStreamBubble((curr) => ({
+            ...curr,
+            contextMode: payload.contextMode === 'region' ? 'region' : 'global',
+            regionLabel: regionSummary,
+            modelUsed: typeof payload.modelUsed === 'string' ? payload.modelUsed : curr.modelUsed,
+          }));
+        } else if (payload.type === 'delta' && typeof payload.text === 'string') {
+          ensureOrUpdateStreamBubble((curr) => ({
+            ...curr,
+            text: curr.text + payload.text,
+          }));
+        } else if (payload.type === 'done' && typeof payload.reply === 'string') {
+          ensureOrUpdateStreamBubble((curr) => ({
+            ...curr,
+            text: curr.text || payload.reply,
+          }));
+        } else if (payload.type === 'error') {
+          throw new Error(String(payload.error || ui.networkError));
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, { stream: true });
+        const events = sseBuffer.split('\n\n');
+        sseBuffer = events.pop() ?? '';
+        for (const rawEv of events) {
+          for (const line of rawEv.split('\n')) {
+            const trimmedLine = line.trim();
+            if (!trimmedLine.startsWith('data:')) continue;
+            const jsonStr = trimmedLine.slice(5).trim();
+            if (!jsonStr) continue;
+            handleSsePayload(JSON.parse(jsonStr));
+          }
+        }
+      }
+
+      if (!insertedBubble) {
+        ensureOrUpdateStreamBubble((curr) => curr);
+      }
     } catch (err: any) {
-      const errMsg: ChatMessage = {
-        id: `e_${Date.now()}`,
-        role: 'model',
-        text: err?.message || ui.networkError,
-        isError: true,
-      };
-      setMessages((prev) => [...prev, errMsg]);
+      setMessages((prev) => {
+        const filtered = prev.filter((m) => !(m.id === streamMsgId && !m.text.trim()));
+        return [
+          ...filtered,
+          {
+            id: `e_${Date.now()}`,
+            role: 'model',
+            text: err?.message || ui.networkError,
+            isError: true,
+          },
+        ];
+      });
     } finally {
       setIsSending(false);
     }
@@ -516,6 +638,38 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                     </div>
                   </div>
                 </div>
+
+                {/* Spatial Sovereignty Share Strip from /api/spatial-dossier */}
+                {spatialDossier && spatialDossier.sovereigntyBreakdown.length > 0 && (
+                  <div
+                    className="mt-2.5 pt-2 border-t border-white/[0.06]"
+                    data-testid="spatial-dossier-strip"
+                  >
+                    <div className="flex h-1.5 w-full overflow-hidden rounded-sm bg-white/[0.06]">
+                      {spatialDossier.sovereigntyBreakdown.slice(0, 4).map((item) => (
+                        <div
+                          key={item.polityId}
+                          style={{
+                            width: `${Math.max(4, item.sharePct)}%`,
+                            backgroundColor: item.representativeColor,
+                          }}
+                          title={`${item.polityName} (${item.sharePct}%)`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-slate-400 font-mono tabular-nums">
+                      <span className="truncate text-slate-300">
+                        {spatialDossier.sovereigntyBreakdown[0].polityName}{' '}
+                        {spatialDossier.sovereigntyBreakdown[0].sharePct}%
+                      </span>
+                      {spatialDossier.sovereigntyBreakdown.length > 1 && (
+                        <span className="shrink-0 text-slate-500">
+                          +{spatialDossier.sovereigntyBreakdown.length - 1}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Scrollable Historical Events & Layer Records Ledger */}

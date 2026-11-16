@@ -1238,19 +1238,11 @@ export function ensureOsmTerritoriesLoaded(): Promise<void> {
   return inflightLoadPromise;
 }
 
-// Start warming fine-grained OSM parcel geometries immediately at browser boot (before React mount completes)
-if (typeof window !== 'undefined' && typeof fetch === 'function') {
-  void ensureOsmTerritoriesLoaded();
-}
-
 subscribeAtlasDataLayer(() => {
   territorySlabCache.clear();
   regionFeatureMemo.clear();
   resolvedListBySig.clear();
   notifySubscribers();
-  if (typeof window !== 'undefined' && typeof fetch === 'function') {
-    void ensureOsmTerritoriesLoaded();
-  }
 });
 
 /**
@@ -1466,29 +1458,47 @@ function pointInPolygonRing(lon: number, lat: number, ring: [number, number][]):
   return inside;
 }
 
-export function useOsmResolvedTerritories(currentYear: number): {
+export function useOsmResolvedTerritories(
+  currentYear: number,
+  options: { enabled?: boolean } = {},
+): {
   activeTerritories: ResolvedTerritoryFeature[];
   boundariesReady: boolean;
   loadingSnapshot: OsmLoadingSnapshot;
 } {
+  const enabled = options.enabled ?? true;
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return;
     const listener = () => setRevision((r) => r + 1);
     subscribers.add(listener);
     void ensureOsmTerritoriesLoaded();
     return () => {
       subscribers.delete(listener);
     };
-  }, []);
+  }, [enabled]);
 
   const activeTerritories = useMemo(
-    () => resolveActiveOsmTerritories(currentYear),
-    [currentYear, revision],
+    () => (enabled ? resolveActiveOsmTerritories(currentYear) : EMPTY_TERRITORIES),
+    [currentYear, revision, enabled],
   );
 
-  const loadingSnapshot = useMemo(() => getOsmLoadingSnapshot(), [revision]);
-  const boundariesReady = loadingSnapshot.totalIds > 0 && loadingSnapshot.loadedIds > 0;
+  const loadingSnapshot = useMemo(() => {
+    if (!enabled) {
+      return {
+        phase: 'ready' as const,
+        loadedIds: 24,
+        totalIds: 24,
+        fromCache: true,
+        done: true,
+      };
+    }
+    return getOsmLoadingSnapshot();
+  }, [revision, enabled]);
+  const boundariesReady = enabled
+    ? loadingSnapshot.totalIds > 0 && loadingSnapshot.loadedIds > 0
+    : true;
 
   return { activeTerritories, boundariesReady, loadingSnapshot };
 }

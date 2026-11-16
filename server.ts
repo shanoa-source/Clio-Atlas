@@ -13,6 +13,7 @@ import {
   handleOsmBoundariesRequest,
   handleOverviewConfigRequest,
   handleOverviewPreviewRequest,
+  handleSpatialDossierRequest,
 } from './src/edge/apiHandlers';
 import { AtlasStorageAdapter, EdgeEnv } from './src/edge/types';
 import {
@@ -130,8 +131,115 @@ async function sendWebResponseToExpress(webRes: Response, res: ExpressResponse):
   webRes.headers.forEach((value, key) => {
     res.setHeader(key, value);
   });
+
+  const contentType = webRes.headers.get('content-type') || '';
+  if (contentType.includes('text/event-stream') && webRes.body) {
+    if (typeof (res as any).flushHeaders === 'function') {
+      (res as any).flushHeaders();
+    }
+    const reader = webRes.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          res.write(Buffer.from(value));
+        }
+      }
+    } finally {
+      reader.releaseLock();
+      res.end();
+    }
+    return;
+  }
+
   const text = await webRes.text();
   res.send(text);
+}
+
+function serveTileArchiveWithRange(
+  req: ExpressRequest,
+  res: ExpressResponse,
+  candidateDirs: string[],
+): void {
+  const rawName = String(req.params.fileName || '');
+  const safeName = path.basename(rawName);
+  if (
+    !safeName ||
+    safeName !== rawName ||
+    (!safeName.endsWith('.pmtiles') && !safeName.endsWith('.json'))
+  ) {
+    res.status(400).json({ error: 'Invalid tile archive filename.' });
+    return;
+  }
+
+  let resolvedPath: string | null = null;
+  for (const dir of candidateDirs) {
+    const candidate = path.join(dir, 'public', 'tiles', safeName);
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      resolvedPath = candidate;
+      break;
+    }
+  }
+
+  if (!resolvedPath) {
+    res.status(404).json({ error: `Tile artifact "${safeName}" not found.` });
+    return;
+  }
+
+  const stat = fs.statSync(resolvedPath);
+  const strongEtag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+  const contentType = safeName.endsWith('.json')
+    ? 'application/json; charset=utf-8'
+    : 'application/vnd.pmtiles';
+
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('ETag', strongEtag);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader(
+    'Access-Control-Expose-Headers',
+    'Accept-Ranges, Content-Range, Content-Length, ETag',
+  );
+
+  const rangeHeader = req.headers.range;
+  if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
+    if (!match) {
+      res.status(416).setHeader('Content-Range', `bytes */${stat.size}`).end();
+      return;
+    }
+    const start = Number(match[1]);
+    const requestedEnd = match[2] ? Number(match[2]) : stat.size - 1;
+    if (!Number.isFinite(start) || start < 0 || start >= stat.size) {
+      res.status(416).setHeader('Content-Range', `bytes */${stat.size}`).end();
+      return;
+    }
+    const end = Math.min(requestedEnd, stat.size - 1);
+    if (!Number.isFinite(end) || end < start) {
+      res.status(416).setHeader('Content-Range', `bytes */${stat.size}`).end();
+      return;
+    }
+    const chunkLength = end - start + 1;
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+    res.setHeader('Content-Length', String(chunkLength));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    fs.createReadStream(resolvedPath, { start, end }).pipe(res);
+    return;
+  }
+
+  res.status(200);
+  res.setHeader('Content-Length', String(stat.size));
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  fs.createReadStream(resolvedPath).pipe(res);
 }
 
 export interface CreateApiAppOptions {
@@ -199,6 +307,19 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
   app.post('/api/data/overview-preview', async (req, res) => {
     const webRes = await handleOverviewPreviewRequest(
+      expressToWebRequest(req),
+      buildEdgeEnvFromProcess(),
+      diskStorage,
+    );
+    await sendWebResponseToExpress(webRes, res);
+  });
+
+  app.get('/tiles/:fileName', (req, res) => {
+    serveTileArchiveWithRange(req, res, [effectiveBaseDir, __dirname]);
+  });
+
+  app.post('/api/spatial-dossier', async (req, res) => {
+    const webRes = await handleSpatialDossierRequest(
       expressToWebRequest(req),
       buildEdgeEnvFromProcess(),
       diskStorage,

@@ -23,15 +23,16 @@ import {
   GLOBAL_MIN_YEAR,
   stepHistoricalYearWithLoop,
 } from '../utils/geoMath';
+import { SetTimelineYearOptions, timelineStore, useLiveYear } from '../store/timelineStore';
 
 interface GlobalTimelineDockProps {
   language: AppLanguage;
-  currentYear: number;
+  currentYear?: number;
   selectedRange: TimeRangeSelection;
   isPlaying: boolean;
   playbackSpeed: 1 | 5;
   sidebarOpen?: boolean;
-  onChangeYear: (year: number) => void;
+  onChangeYear?: (year: number, options?: SetTimelineYearOptions) => void;
   onChangeSelectedRange: (range: TimeRangeSelection) => void;
   onTogglePlay: () => void;
   onToggleSpeed: () => void;
@@ -48,7 +49,6 @@ function normalizeNonZeroYear(y: number, preferPositive = false): number {
 
 export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
   language,
-  currentYear,
   selectedRange,
   isPlaying,
   playbackSpeed,
@@ -59,6 +59,11 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
   onToggleSpeed,
 }) => {
   const ui = UI_TEXT[language];
+  const currentYear = useLiveYear();
+  const emitYearChange = (nextYear: number, options: SetTimelineYearOptions = {}) => {
+    timelineStore.setYear(nextYear, options);
+    onChangeYear?.(nextYear, options);
+  };
   const [collapsed, setCollapsed] = useState(false);
   const [visibleSpan, setVisibleSpan] = useState(100);
   const [windowCenter, setWindowCenter] = useState(currentYear);
@@ -163,12 +168,12 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
   const stepYear = (delta: number) => {
     if (normalizedRange) {
       const { nextYear } = stepHistoricalYearWithLoop(currentYear, delta, normalizedRange);
-      onChangeYear(nextYear);
+      emitYearChange(nextYear, { immediateSettled: true });
       return;
     }
     let target = currentYear + delta;
     if (target === 0) target = delta > 0 ? 1 : -1;
-    onChangeYear(clamp(target, GLOBAL_MIN_YEAR, GLOBAL_MAX_YEAR));
+    emitYearChange(clamp(target, GLOBAL_MIN_YEAR, GLOBAL_MAX_YEAR), { immediateSettled: true });
   };
 
   const toggleRangeSelection = () => {
@@ -193,8 +198,8 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
       e = normalizeNonZeroYear(s + 1, true);
     }
     onChangeSelectedRange([s, e]);
-    if (currentYear < s) onChangeYear(s);
-    else if (currentYear > e) onChangeYear(e);
+    if (currentYear < s) emitYearChange(s, { immediateSettled: true });
+    else if (currentYear > e) emitYearChange(e, { immediateSettled: true });
   };
 
   const zoomTimeline = (factor: number) => {
@@ -280,7 +285,7 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
       );
       const safeYear = target === 0 ? -1 : target;
       if (safeYear !== currentYear) {
-        onChangeYear(safeYear);
+        emitYearChange(safeYear, { immediateSettled: false });
       }
       return;
     }
@@ -292,7 +297,7 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
     );
     if (nextYear === 0) nextYear = dx > 0 ? -1 : 1;
     if (nextYear !== currentYear) {
-      onChangeYear(nextYear);
+      emitYearChange(nextYear, { immediateSettled: false });
     }
   };
 
@@ -309,7 +314,9 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
         clickedYear = clamp(clickedYear, normalizedRange[0], normalizedRange[1]);
         if (clickedYear === 0) clickedYear = -1;
       }
-      onChangeYear(clickedYear);
+      emitYearChange(clickedYear, { immediateSettled: true });
+    } else {
+      timelineStore.flushSettledNow();
     }
   };
 
@@ -322,7 +329,7 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
         target = clamp(target, normalizedRange[0], normalizedRange[1]);
         if (target === 0) target = -1;
       }
-      onChangeYear(target);
+      emitYearChange(target, { immediateSettled: true });
       setYearInputText(String(target));
     } else {
       setYearInputText(String(currentYear));
