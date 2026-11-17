@@ -4,6 +4,11 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { PMTiles, Source, TileType } from 'pmtiles';
+import {
+  buildTileArtifactPublicUrl,
+  DEFAULT_TILES_CDN_BASE_URL,
+  resolveTilesPublicBaseUrl,
+} from '../../scripts/build-pmtiles';
 import { createApiApp } from '../../server';
 import { resolveDetailEpochForYear } from './pmtilesClient';
 import { buildPmtilesArchiveFromLayers } from '../server/mvtPmtilesCompiler';
@@ -127,9 +132,25 @@ test('Pre-built Two-Tier PMTiles artifacts & HTTP 206 Byte-Range server work end
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as TemporalManifest;
   assert.equal(manifest.schemaVersion, '1.0.0');
+  assert.equal(DEFAULT_TILES_CDN_BASE_URL, 'https://tiles.clioatlas.org');
+  assert.equal(resolveTilesPublicBaseUrl(''), 'https://tiles.clioatlas.org');
+  assert.equal(resolveTilesPublicBaseUrl('https://cdn.example.org///'), 'https://cdn.example.org');
+  assert.equal(
+    buildTileArtifactPublicUrl('/atlas_macro_z0_z4.pmtiles', 'https://tiles.clioatlas.org/'),
+    'https://tiles.clioatlas.org/atlas_macro_z0_z4.pmtiles',
+  );
+  assert.equal(buildTileArtifactPublicUrl('atlas_macro_z0_z4.pmtiles', '/tiles/'), '/tiles/atlas_macro_z0_z4.pmtiles');
+
+  assert.equal(manifest.macroArchive.url, 'https://tiles.clioatlas.org/atlas_macro_z0_z4.pmtiles');
   assert.equal(manifest.macroArchive.minZoom, 0);
   assert.equal(manifest.macroArchive.maxZoom, 4);
   assert.equal(manifest.detailEpochs.length, 3);
+  for (const ep of manifest.detailEpochs) {
+    assert.ok(
+      ep.url.startsWith('https://tiles.clioatlas.org/atlas_detail_') && ep.url.endsWith('.pmtiles'),
+      `Expected detail epoch URL on R2 CDN, got ${ep.url}`,
+    );
+  }
   assert.ok(manifest.yearTransitions.length >= 10);
 
   // Epoch resolver accurately maps Bronze Age (-1450), Classical Athens (-454), and Roman Principate (117)

@@ -1,8 +1,8 @@
 # Clio Atlas · Global Historical Spatio-Temporal GIS
 
-> **Charting the spatio-temporal evolution of human civilizations across a single-year precision 3D globe and deep-space ecliptic.**  
-> **以单年精度时间标尺与真实测绘政区边界，在三维地球与深空黄道上重现人类文明演进。**  
-> **Die raum-zeitliche Entwicklung menschlicher Zivilisationen mit einjähriger Präzision auf einem 3D-Globus und in der Ekliptik kartieren.**
+> **Multi-civilization spatio-temporal cartography powered by Two-Tier R2 PMTiles streaming and a 60 FPS Dual-Rate timeline engine.**  
+> **基于双层 PMTiles 边缘切片与 60 FPS 双频时间引擎的多文明连续时空交互系统。**  
+> **Kontinuierliche Raum-Zeit-Kartographie mit zweistufigem R2-PMTiles-Streaming und 60-FPS-Dual-Rate-Zeitachsen-Engine.**
 
 [English](#english) · [简体中文](#简体中文) · [Deutsch](#deutsch) · [Privacy Policy](#privacy-policy)
 
@@ -12,48 +12,45 @@
 
 ### Overview
 
-**Clio Atlas** is a full-stack interactive historical geographic information platform designed for digital humanities, historical cartography, and quantitative spatio-temporal research. All historical datasets are automatically detected and aggregated on the backend, while the frontend loads the complete multi-civilization corpus onto one continuous global timeline (`/` for the interactive 3D Atlas, `/intro` for the static project overview and privacy policy).
-
-Instead of rough hand-drawn polygons, Clio Atlas dissolves real OpenStreetMap administrative relations onto an anachronism-free dark vector globe—synchronizing polity borders, extensible historical flags, population density, pre-industrial nighttime radiance, coastline-verified maritime routes, primary-source species records, mortality catastrophes, and a 3D Solar System ecliptic stage.
+**Clio Atlas** is a full-stack interactive historical GIS platform (`/` for the 3D Atlas, `/intro` for the project overview & privacy policy). It unifies multi-civilization historical datasets onto a single-year precision global timeline over an anachronism-free 3D Globe and 2D Map.
 
 ### Features
 
-- **Anachronism-Free 3D Globe & 2D World Map**: Powered by MapLibre GL JS 3D Globe projection and a sanitized CARTO Dark Matter vector pipeline that strips modern national borders, roads, buildings, and modern city labels while preserving crisp coastlines and hydrography.
-- **Lossless OpenStreetMap Polity Parcels & Extensible Flags**: Historical territories bind canonical OpenStreetMap Relation/Way IDs (`R...` / `W...`) with dissolved internal municipal seams. Polity banners support built-in presets (`flagId`), XSS-sanitized inline vector markup (`flagSvg`), and external or Data-URI assets (`flagAsset`).
-- **Backend Dataset Auto-Detection & 1-Year Chronometer**: Historical datasets are detected exclusively on the backend and loaded simultaneously into a unified global timeline whose `min/max` year bounds derive dynamically from active records, supporting 1-year tick zoom, astronomical year-zero skipping, and interval loop playback.
-- **Multi-Dimensional Quantitative Thematic Overlays**: Freely stack Population Density (blue-to-umber), Pre-Industrial Nighttime Lights, coastline-safe Catmull-Rom Maritime Transport Routes, Primary-Source Species Discoveries (`classicalSourceName`), and smooth $C^2$ fade-envelope Mortality Catastrophes.
-- **Three.js Solar System Ecliptic Stage**: Zooming out with the Moon & Deep Space layer active transitions smoothly into a 3D Solar System orbital plane with real-time Keplerian positions and planetary inspection.
-- **Spatial Region Selector & Dual-Channel Gemini AI Analysis**: Draw bounding boxes, radial circles, or click territories to extract structured metrics and query **Gemini 4 Hydrogen** (`gemini-4-hydrogen`) via the server default channel—or configure a custom Gemini API key, optional base URL, and preferred Gemini model in the frontend channel selector.
-- **Trilingual Localization**: Native UI, historical records, and AI prompt synthesis in **Chinese (`zh`)**, **English (`en`)**, and **German (`de`)**.
+- **3D Globe & 2D World Map**: MapLibre GL JS 3D Globe & Mercator projection over sanitized CARTO Dark Matter vector tiles (modern borders, roads, and modern city labels stripped).
+- **Two-Tier PMTiles & Dissolved OSM Polities**: Seam-dissolved OpenStreetMap administrative relations compiled into `Z0–Z4` macro and `Z5–Z9` epoch `.pmtiles` archives, supporting unbounded Bronze Age horizons and extensible flags (`flagId`, `flagSvg`, `flagAsset`).
+- **Dual-Rate 60 FPS Chronometer**: Single-year timeline zoom (skipping astronomical Year 0) and interval loop playback with zero React globe re-renders during scrubbing.
+- **Quantitative Thematic Overlays**: Composable population density, pre-industrial night lights, coastline-safe Catmull-Rom sea lanes, classical-source species (`classicalSourceName`), and $C^2$ fade-envelope mortality heatmaps.
+- **Solar System Ecliptic Stage**: Seamless zoom-out transition into a Three.js 3D Solar System orbital plane.
+- **Spatial Dossier & Streaming Gemini AI**: Box, circle, or parcel selection computes sovereignty shares (`/api/spatial-dossier`) and streams Server-Sent Events (`/api/chat`) via default `gemini-4-hydrogen` or a custom Gemini API key / gateway / model, localized in **Chinese (`zh`)**, **English (`en`)**, and **German (`de`)**.
 
-### Tech Stack
+### System Architecture
 
-- **Frontend & UI**: React 19, TypeScript, Vite, Tailwind CSS 4, Motion, Lucide Icons
-- **3D & Geospatial Engine**: MapLibre GL JS (3D Globe & 2D Mercator), CARTO Dark Matter Vector Tiles, Three.js, D3-Geo, TopoJSON, OpenStreetMap Administrative Boundaries
-- **Edge Compute & Storage**: Cloudflare Pages, Cloudflare Pages Functions (Workers V8 Isolates), Cloudflare Workers KV (`ATLAS_DATA_KV`, `OSM_CACHE_KV`), Node.js / Express (Local Development Bridge)
-- **AI & Data Validation**: Google Gemini API (`@google/genai` Server-Side SDK, default `gemini-4-hydrogen` + Custom API/Model Channel), JSON Schema Draft 2020-12
+1. **Offline Tile Pipeline (`npm run tiles:build`)**: Compiles seam-dissolved OSM geometries via Tippecanoe / native MVT into Two-Tier PMTiles v3 archives (`atlas_macro_z0_z4.pmtiles` + `atlas_detail_*_z5_z9.pmtiles`) and emits `temporal_manifest.json` pointing to `TILES_CDN_BASE_URL` (default `https://tiles.clioatlas.org`).
+2. **Cloudflare R2 HTTP 206 Streaming**: Client `pmtiles://` protocol fetches byte-range directory slices on demand from **Cloudflare R2 (`https://tiles.clioatlas.org/`)**, transparently falling back to local `/tiles/*` in offline dev.
+3. **Dual-Rate Client Rendering**: `DualRateTimelineStore` (`useSyncExternalStore`) separates 60 Hz imperative `liveYear` GPU `setFeatureState` transitions ($O(\log K)$ manifest interval lookup) from throttled `settledYear` React sidebar/HUD updates.
+4. **Edge Spatial & AI Pipeline**: Stateless Cloudflare Workers endpoints compute spatial dossiers (`/api/spatial-dossier`) and stream Gemini responses (`/api/chat` SSE).
 
-### Deployment
+### Tech Stack & Deployment
 
 **Hosted on Cloudflare Pages / Workers.**
 
-- Static frontend bundles and SPA routes (`/` and `/intro`) are served globally via **Cloudflare Pages**.
-- All `/api/*` routes execute inside stateless **Cloudflare Pages Functions (Cloudflare Workers V8 Isolates)** backed by **Cloudflare Workers KV** bindings for persistent data imports and single-read composite OpenStreetMap geometry batches.
+- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS 4, Motion
+- **Spatial Engine**: MapLibre GL JS, `pmtiles` v3, Tippecanoe, Three.js, D3-Geo, TopoJSON, OpenStreetMap
+- **Edge & Storage**: Cloudflare Pages, Cloudflare Pages Functions (Workers), **Cloudflare R2 (`https://tiles.clioatlas.org/`)**, Cloudflare Workers KV (`ATLAS_DATA_KV`, `OSM_CACHE_KV`)
+- **AI**: Google Gemini API (`@google/genai`, default `gemini-4-hydrogen` + Custom Channel)
 
 ```bash
-# Local development
 npm install
+# Build .pmtiles archives & temporal_manifest.json (defaults to https://tiles.clioatlas.org)
+TILES_CDN_BASE_URL=https://tiles.clioatlas.org npm run tiles:build
 npm run dev
-
-# Production build & unit test suite
 npm run build
-npx tsx --test src/utils/geoMath.test.ts src/server/dataImportService.test.ts src/edge/pagesFunctions.test.ts
 ```
 
 ### Developer & Contact
 
-- **Developer Email**: [devteamcontact@clioatlas.org](mailto:devteamcontact@clioatlas.org)
-- **Developer GitHub**: [https://github.com/shanoa-source](https://github.com/shanoa-source)
+- **Email**: [devteamcontact@clioatlas.org](mailto:devteamcontact@clioatlas.org)
+- **GitHub**: [https://github.com/shanoa-source](https://github.com/shanoa-source)
 
 ---
 
@@ -61,38 +58,36 @@ npx tsx --test src/utils/geoMath.test.ts src/server/dataImportService.test.ts sr
 
 ### 项目简介
 
-**Clio Atlas（全球历史时空地理平台）** 是一套面向历史地理学、数字人文与定量时空分析的全栈交互式地理信息系统。所有历史时空数据集均在后端自动检测与聚合，前端一次性加载完整多文明历史序列至同一连续全球时间轴（`/` 为交互式三维地球主页，`/intro` 为静态项目简介与隐私政策页）。
+**Clio Atlas（全球历史时空地理平台）** 是一套全栈交互式历史时空 GIS 系统（`/` 为三维地球主页，`/intro` 为静态概览与隐私政策页），在纯净暗色三维地球与二维世界地图上以 1 年精度统一呈现多文明时空演进。
 
-平台摒弃失真的手绘近似多边形，直接基于真实 OpenStreetMap 行政关系与海岸线进行球面拓扑消缝，在剥离现代国界、公路与现代城市标签的暗色矢量底图上，同步呈现政权版图、可扩展历史旗帜、人口密度、前工业夜间光强、公海无穿陆航道、原典物种记述、战争与瘟疫浩劫以及 Three.js 太阳系深空视图。
+### 现有功能
 
-### 核心功能（Features）
+- **三维地球与二维地图双模底图**：MapLibre GL JS 球面与平面双投影配合净化版 CARTO Dark Matter 矢量底图，剥离现代国界、路网与现代地名干扰。
+- **双层 PMTiles 与 OSM 政区消缝**：基于真实 OpenStreetMap 行政关系离线消融内部接缝，支持上古无界文明光晕与可扩展历史旗帜（`flagId` / `flagSvg` / `flagAsset`）。
+- **60 FPS 单年精度时间轴**：支持 1 年/格缩放（自动跳过公元 0 年）、区间截取与循环播放，高频拖拽零整球重渲染。
+- **多维定量图层叠加**：人口密度、前工业夜间光强、防穿陆校验 Catmull-Rom 海运干线、跨文明原典物种（`classicalSourceName`）及 $C^2$ 包络伤亡浩劫热力层。
+- **太阳系深空黄道舞台**：向外缩放平滑过渡至 Three.js 太阳系三维公转轨道视图。
+- **空间选区档案与流式 Gemini AI**：框选、画圈或点选辖区实时计算主权面积占比（`/api/spatial-dossier`），并通过 `/api/chat` SSE 流式调用默认 `gemini-4-hydrogen` 或自定义 API Key / 网关 / 模型通道，支持**中 / 英 / 德**三语。
 
-- **三维地球仪与二维世界地图双模纯净底图**：基于 MapLibre GL JS 三维球体引擎与深度净化的 CARTO Dark Matter 矢量瓦片，彻底剥离现代国界、道路建筑与现代地名干扰，保留高精度海岸线与水系。
-- **真实 OpenStreetMap 政区消缝与可扩展历史旗帜**：所有历史辖区均绑定真实 OpenStreetMap Relation/Way 编号并自动消除内部行政接缝；旗帜系统支持内置纹章预设（`flagId`）、经安全清洗的自定义内联矢量（`flagSvg`）与外部图像资源（`flagAsset`）。
-- **后端自动数据集检测与单年精度时间轴**：数据集仅在后端检测并聚合下发，前端加载全部数据集；时间轴根据数据动态推导有效纪年窗口，支持 1 年/格高精度缩放、自动跳过公元 0 年、时间段截取与循环播放。
-- **多维定量专题图层叠加**：支持自由多选叠加人口密度（蓝至深棕梯度）、前工业夜间光照、经海岸防碰撞校验的 Catmull-Rom 海运干线、含跨文明原典名称（`classicalSourceName`）的物种发现记述，以及具备平滑淡入淡出包络的死亡浩劫热力层。
-- **太阳系黄道深空天体舞台**：激活「月球与深空」图层后向外滚动缩放地球仪，可平滑切入 Three.js 太阳系黄道平面视图，检视天体运行轨道与近景详情。
-- **空间选区耦合概览与双通道 Gemini 智能分析**：支持矩形框选、画圈测距与点选政区提取结构化概览；AI 分析默认使用服务端 **Gemini 4 Hydrogen**（`gemini-4-hydrogen`），同时提供前端自定义 API Key、网关 URL 与指定 Gemini 模型通道。
-- **中英德三语原生支持**：界面交互、历史数据与 AI 对话提示词完整支持**中文（`zh`）**、**英语（`en`）**与**德语（`de`）**。
+### 系统架构
 
-### 技术栈（Tech Stack）
+1. **离线切片与清单生成（`npm run tiles:build`）**：调用 Tippecanoe / 原生 MVT 压制双层 PMTiles v3 归档（`Z0–Z4` 全球宏观包 + `Z5–Z9` 分纪元详图包），读取 `TILES_CDN_BASE_URL`（默认 `https://tiles.clioatlas.org`）生成 `temporal_manifest.json`。
+2. **Cloudflare R2 按需流式分发**：前端通过 `pmtiles://` 协议向 **Cloudflare R2（`https://tiles.clioatlas.org/`）** 发起 HTTP 206 Byte-Range 请求按视口与纪元拉取切片（本地离线开发自动回退 `/tiles/*`）。
+3. **双频状态与 GPU 渲染**：`DualRateTimelineStore`（`useSyncExternalStore`）解耦 60Hz `liveYear`（$O(\log K)$ 检索时间清单并直接调用 MapLibre `setFeatureState`）与节流 `settledYear` UI 更新。
+4. **边缘空间聚合与 SSE 对话**：无状态 Workers 接口提供 `/api/spatial-dossier` 空间主权聚合与 `/api/chat` 流式响应。
 
-- **前端与交互 UI**：React 19 · TypeScript · Vite · Tailwind CSS 4 · Motion · Lucide Icons
-- **三维地理与深空引擎**：MapLibre GL JS (3D Globe & 2D Mercator) · CARTO Dark Matter Vector Tiles · Three.js · D3-Geo · TopoJSON · OpenStreetMap Boundaries
-- **边缘计算与存储**：Cloudflare Pages · Cloudflare Pages Functions (Workers V8 Isolates) · Cloudflare Workers KV (`ATLAS_DATA_KV`, `OSM_CACHE_KV`) · Node.js / Express（本地开发桥接）
-- **AI 与数据校验**：Google Gemini API（`@google/genai` 服务端 SDK · 默认 `gemini-4-hydrogen` + 自定义 API/模型通道）· JSON Schema Draft 2020-12
-
-### 部署架构（Deployment）
+### 技术栈与部署
 
 **Hosted on Cloudflare Pages / Workers.**
 
-- 前端静态资源与客户端路由（`/` 与 `/intro`）托管于 **Cloudflare Pages** 全球边缘网络。
-- 全部 `/api/*` 后端接口运行于 **Cloudflare Pages Functions（Workers V8 隔离环境）**，结合 **Cloudflare Workers KV** 实现 OpenStreetMap 高精度政区边界批次缓存与运行时数据持久化。
+- **前端与渲染**：React 19 · TypeScript · Vite · Tailwind CSS 4 · MapLibre GL JS · `pmtiles` · Tippecanoe · Three.js
+- **边缘与存储**：Cloudflare Pages & Workers · **Cloudflare R2 (`https://tiles.clioatlas.org/`)** · Workers KV (`ATLAS_DATA_KV`, `OSM_CACHE_KV`)
+- **智能分析**：Google Gemini API (`@google/genai` · 默认 `gemini-4-hydrogen` + 自定义通道)
 
 ### 开发者与联系方式
 
-- **开发者邮箱**：[devteamcontact@clioatlas.org](mailto:devteamcontact@clioatlas.org)
-- **开发者 GitHub**：[https://github.com/shanoa-source](https://github.com/shanoa-source)
+- **邮箱**：[devteamcontact@clioatlas.org](mailto:devteamcontact@clioatlas.org)
+- **GitHub**：[https://github.com/shanoa-source](https://github.com/shanoa-source)
 
 ---
 
@@ -100,33 +95,23 @@ npx tsx --test src/utils/geoMath.test.ts src/server/dataImportService.test.ts sr
 
 ### Projektübersicht
 
-**Clio Atlas** ist eine interaktive Full-Stack-Plattform für historische Geoinformatik, Digital Humanities und quantitative Raum-Zeit-Analysen. Sämtliche historischen Datensätze werden ausschließlich im Backend erkannt und zusammengeführt, während das Frontend den gesamten Datenbestand gleichzeitig auf einer durchgehenden globalen Zeitleiste lädt (`/` für den interaktiven 3D-Globus, `/intro` für die statische Projektübersicht und Datenschutzerklärung).
+**Clio Atlas** ist eine interaktive Full-Stack-Plattform für historische Raum-Zeit-Geoinformatik (`/` für den 3D-Atlas, `/intro` für Projektübersicht & Privacy Policy) mit einjähriger Zeitauflösung auf einem anachronismusfreien 3D-Globus und einer 2D-Weltkarte.
 
-Anstelle ungenauer handgezeichneter Polygone verschmilzt Clio Atlas reale administrative OpenStreetMap-Relationen auf einem von modernen Staatsgrenzen, Straßen und heutigen Städtenamen bereinigten Vektorglobus – gekoppelt mit historischen Flaggen, Bevölkerungsdichte, vorindustrieller Nachtbeleuchtung, küstensicheren Seehandelsrouten, quellenbasierten Artenbelegen, Katastrophenverläufen sowie einer dreidimensionalen Sonnensystem-Ekliptikansicht.
+### Kernfunktionen
 
-### Kernfunktionen (Features)
+- **3D-Globus & 2D-Weltkarte**: MapLibre GL JS 3D-Globus und 2D-Mercator über bereinigten CARTO Dark Matter Vektorkacheln ohne moderne Grenzen, Straßen oder heutige Städtenamen.
+- **Zweistufige PMTiles & OSM-Gebietsparzellen**: Aufgelöste OpenStreetMap-Relationen in `Z0–Z4`-Makro- und `Z5–Z9`-Epochenarchiven, inklusive Bronzezeit-Horizonten und Flaggen (`flagId`, `flagSvg`, `flagAsset`).
+- **Dual-Rate 60-FPS-Chronometer**: 1-Jahres-Zoom (ohne Jahr Null) und Intervallschleife ohne React-Globus-Neuzeichnen.
+- **Quantitative Themenebenen**: Bevölkerungsdichte, vorindustrielle Lichtquellen, Catmull-Rom-Seerouten, Originalquellen-Arten (`classicalSourceName`) und $C^2$-Katastrophen-Wärmekarten.
+- **Three.js Sonnensystem-Bühne**: Nahtloser Zoom-Übergang in die 3D-Ekliptikebene.
+- **Raumdossier & Gemini-SSE-KI**: Gebietsauswahl mit Souveränitätsanteilen (`/api/spatial-dossier`) und SSE-Streaming (`/api/chat`) über `gemini-4-hydrogen` oder eigenen API-Kanal auf **Chinesisch (`zh`)**, **Englisch (`en`)** und **Deutsch (`de`)**.
 
-- **Anachronismusfreier 3D-Globus & 2D-Weltkarte**: MapLibre GL JS 3D-Globus-Projektion kombiniert mit bereinigten CARTO Dark Matter Vektorkacheln ohne moderne Staatsgrenzen, Straßen oder heutige Ortsnamen bei präzisen Küsten- und Gewässerlinien.
-- **Verlustfreie OpenStreetMap-Gebietsparzellen & erweiterbare Flaggen**: Historische Territorien binden kanonische OpenStreetMap-Relationen (`R...` / `W...`) mit aufgelösten Binnengrenzen. Herrschaftsbanner unterstützen integrierte Presets (`flagId`), bereinigtes Inline-SVG (`flagSvg`) sowie externe Bild-Assets (`flagAsset`).
-- **Automatische Backend-Datensatzerkennung & Ein-Jahres-Chronometer**: Datensätze werden im Backend erkannt und vollständig in eine gemeinsame globale Zeitleiste geladen, deren Zeitgrenzen dynamisch aus den Daten abgeleitet werden – inklusive 1-Jahres-Auflösung, Überspringen des Jahres Null und Intervall-Schleifenwiedergabe.
-- **Mehrdimensionale quantitative Themenebenen**: Frei kombinierbare Ebenen für Bevölkerungsdichte, vorindustrielle Nachtbeleuchtung, kollisionsgeprüfte Catmull-Rom-Seehandelsrouten, historische Artenbelege (`classicalSourceName`) und Katastrophen-Wärmekarten.
-- **Three.js Sonnensystem- & Tiefraumbühne**: Nahtloser Übergang vom 3D-Erdglobus in die Ekliptikebene des Sonnensystems mit Echtzeit-Umlaufbahnen und Planeten-Nahansicht.
-- **Räumliche Gebietsauswahl & Zweikanal-Gemini-KI-Analyse**: Rechteck-, Kreis- oder Parzellenauswahl zur Extraktion strukturierter Kennzahlen für kontextbezogene KI-Analysen über den Standard-Serverkanal (**Gemini 4 Hydrogen**, `gemini-4-hydrogen`) oder über einen eigenen Gemini-API-Schlüssel samt optionaler Basis-URL und wählbarem Gemini-Modell.
-- **Dreisprachige Lokalisierung**: Vollständige Unterstützung für **Chinesisch (`zh`)**, **Englisch (`en`)** und **Deutsch (`de`)**.
-
-### Technologie-Stack (Tech Stack)
-
-- **Frontend & UI**: React 19, TypeScript, Vite, Tailwind CSS 4, Motion, Lucide Icons
-- **3D- & Geodaten-Engine**: MapLibre GL JS (3D Globe & 2D Mercator), CARTO Dark Matter Vector Tiles, Three.js, D3-Geo, TopoJSON, OpenStreetMap Administrative Boundaries
-- **Edge-Laufzeit & Speicher**: Cloudflare Pages, Cloudflare Pages Functions (Workers V8 Isolates), Cloudflare Workers KV (`ATLAS_DATA_KV`, `OSM_CACHE_KV`), Node.js / Express (Lokale Entwicklungsbrücke)
-- **KI & Datenvalidierung**: Google Gemini API (`@google/genai` Server-SDK, Standard `gemini-4-hydrogen` + Eigener API-/Modellkanal), JSON Schema Draft 2020-12
-
-### Bereitstellung (Deployment)
+### Systemarchitektur & Bereitstellung
 
 **Hosted on Cloudflare Pages / Workers.**
 
-- Statische Assets und SPA-Routen (`/` und `/intro`) werden weltweit über **Cloudflare Pages** ausgeliefert.
-- Alle `/api/*`-Endpunkte laufen serverlos in **Cloudflare Pages Functions (Workers V8 Isolates)** mit **Cloudflare Workers KV** für Edge-Caching von OpenStreetMap-Geometrien und persistente Datenimporte.
+- **Offline-Kachelpipeline (`npm run tiles:build`)**: Erzeugt zweistufige PMTiles-v3-Archive und `temporal_manifest.json` mit `TILES_CDN_BASE_URL` (Standard `https://tiles.clioatlas.org`).
+- **Edge & R2-Speicher**: Statische Auslieferung über Cloudflare Pages, HTTP-206-Byte-Range-Streaming über **Cloudflare R2 (`https://tiles.clioatlas.org/`)** sowie `/api/*`-Endpunkte auf Cloudflare Workers + Workers KV (`ATLAS_DATA_KV`, `OSM_CACHE_KV`).
 
 ### Entwicklerkontakt
 
@@ -137,9 +122,9 @@ Anstelle ungenauer handgezeichneter Polygone verschmilzt Clio Atlas reale admini
 
 ## Privacy Policy
 
-*Effective Date: November 2026 (Provided in English)*
+*Effective Date: November 2026 (English Version)*
 
-1. **Data Minimization & No Tracking**: Clio Atlas does not require user accounts and does not deploy advertising trackers, behavioral profiling pixels, or third-party analytics cookies.
-2. **Local Browser Storage & Custom API Credentials**: User interface preferences (such as display language) and optional user-supplied Gemini API configurations (custom API key, optional base URL, and selected model ID) are stored solely in your local browser (`localStorage`). When using the custom AI channel, credentials are transmitted over HTTPS exclusively to fulfill your active chat request and are never logged, cached, or persisted on our servers or in Cloudflare Workers KV.
-3. **Cartographic & AI Service Requests**: Vector basemap tiles are loaded from CARTO, administrative boundary geometries are fetched from OpenStreetMap / Nominatim and cached at the edge, and user-initiated AI chat queries containing map context are processed via the Google Gemini API.
-4. **Contact**: If you have any questions regarding this Privacy Policy, please contact the developer team at [devteamcontact@clioatlas.org](mailto:devteamcontact@clioatlas.org).
+1. **Data Minimization & No Tracking**: Clio Atlas requires no user accounts and uses no advertising trackers, profiling pixels, or third-party analytics cookies.
+2. **Local Browser Storage & Custom API Credentials**: UI preferences and optional user-supplied Gemini API settings (API key, base URL, model ID) are stored exclusively in your browser's `localStorage`. Custom credentials are sent over HTTPS solely to execute your active request and are never logged or persisted in Cloudflare Workers KV or server storage.
+3. **Cartographic & AI Service Requests**: Basemap tiles load from CARTO, historical `.pmtiles` archives stream from Cloudflare R2 (`tiles.clioatlas.org`), administrative boundaries resolve from OpenStreetMap / Edge cache, and AI prompts with spatial context are processed via the Google Gemini API.
+4. **Contact**: Direct privacy inquiries to [devteamcontact@clioatlas.org](mailto:devteamcontact@clioatlas.org).

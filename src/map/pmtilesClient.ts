@@ -68,8 +68,44 @@ export function registerPmtilesArchiveUrl(relativeOrAbsoluteUrl: string): {
   };
 }
 
+function extractArchiveFileName(urlOrPath: string): string {
+  const clean = urlOrPath.split('?')[0].split('#')[0];
+  const idx = clean.lastIndexOf('/');
+  return idx >= 0 ? clean.slice(idx + 1) : clean;
+}
+
+function applyClientTilesCdnOverride(manifestUrl: string): string {
+  const rawEnvBase =
+    typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_TILES_CDN_BASE_URL
+      ? String((import.meta as any).env.VITE_TILES_CDN_BASE_URL).trim()
+      : '';
+  if (!rawEnvBase) return manifestUrl;
+  const base = rawEnvBase.replace(/\/+$/, '');
+  const fileName = extractArchiveFileName(manifestUrl);
+  return `${base}/${fileName}`;
+}
+
+async function probePmtilesHeaderWithTimeout(
+  instance: PMTiles,
+  timeoutMs = 2500,
+): Promise<boolean> {
+  try {
+    await Promise.race([
+      instance.getHeader(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('PMTiles header timeout')), timeoutMs),
+      ),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Loads `/tiles/temporal_manifest.json` once and registers all macro + epoch detail PMTiles archives.
+ * Uses Cloudflare R2 (`https://tiles.clioatlas.org/...` or `VITE_TILES_CDN_BASE_URL`) as primary source,
+ * and gracefully falls back to local `/tiles/<fileName>` in local dev if the remote bucket isn't populated yet.
  */
 export function loadTemporalManifest(): Promise<TemporalManifest | null> {
   if (cachedManifest) return Promise.resolve(cachedManifest);
@@ -84,18 +120,54 @@ export function loadTemporalManifest(): Promise<TemporalManifest | null> {
   })
     .then(async (res) => {
       if (!res.ok) return null;
-      const json = (await res.json()) as TemporalManifest;
-      if (!json || json.schemaVersion !== '1.0.0' || !json.macroArchive?.url) {
+      const rawJson = (await res.json()) as TemporalManifest;
+      if (!rawJson || rawJson.schemaVersion !== '1.0.0' || !rawJson.macroArchive?.url) {
         return null;
       }
-      // Pre-bind macro + epoch PMTiles instances into shared protocol cache
-      const macroReg = registerPmtilesArchiveUrl(json.macroArchive.url);
-      void macroReg.instance.getHeader().catch(() => {});
-      for (const ep of json.detailEpochs) {
+
+      let effectiveMacroUrl = applyClientTilesCdnOverride(rawJson.macroArchive.url);
+      let effectiveEpochs = rawJson.detailEpochs.map((ep) => ({
+        ...ep,
+        url: applyClientTilesCdnOverride(ep.url),
+      }));
+
+      const macroReg = registerPmtilesArchiveUrl(effectiveMacroUrl);
+      const isRemoteUrl = /^https?:\/\//i.test(effectiveMacroUrl);
+
+      if (isRemoteUrl) {
+        const remoteReachable = await probePmtilesHeaderWithTimeout(macroReg.instance);
+        if (!remoteReachable) {
+          const localMacroUrl = `/tiles/${extractArchiveFileName(effectiveMacroUrl)}`;
+          const localReg = registerPmtilesArchiveUrl(localMacroUrl);
+          const localReachable = await probePmtilesHeaderWithTimeout(localReg.instance);
+          if (localReachable) {
+            effectiveMacroUrl = localMacroUrl;
+            effectiveEpochs = rawJson.detailEpochs.map((ep) => ({
+              ...ep,
+              url: `/tiles/${extractArchiveFileName(ep.url)}`,
+            }));
+          }
+        }
+      } else {
+        void macroReg.instance.getHeader().catch(() => {});
+      }
+
+      const resolvedManifest: TemporalManifest = {
+        ...rawJson,
+        macroArchive: {
+          ...rawJson.macroArchive,
+          url: effectiveMacroUrl,
+        },
+        detailEpochs: effectiveEpochs,
+      };
+
+      registerPmtilesArchiveUrl(resolvedManifest.macroArchive.url);
+      for (const ep of resolvedManifest.detailEpochs) {
         registerPmtilesArchiveUrl(ep.url);
       }
-      cachedManifest = json;
-      return json;
+
+      cachedManifest = resolvedManifest;
+      return resolvedManifest;
     })
     .catch(() => null);
 

@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +37,34 @@ const TMP_OSM_CACHE_FILE = path.join(
   'civilization-atlas-osm-cache',
   'osm-boundaries-v1.json',
 );
+
+/**
+ * Default Cloudflare R2 public custom domain hosting `.pmtiles` archives.
+ * Can be overridden at build time via `TILES_CDN_BASE_URL` or `VITE_TILES_CDN_BASE_URL`
+ * (for example `TILES_CDN_BASE_URL=/tiles` for local relative paths).
+ */
+export const DEFAULT_TILES_CDN_BASE_URL = 'https://tiles.clioatlas.org';
+
+export function resolveTilesPublicBaseUrl(
+  rawOverride?: string,
+): string {
+  const candidate =
+    rawOverride !== undefined
+      ? rawOverride
+      : process.env.TILES_CDN_BASE_URL ?? process.env.VITE_TILES_CDN_BASE_URL;
+  const trimmed = typeof candidate === 'string' ? candidate.trim() : '';
+  const effective = trimmed || DEFAULT_TILES_CDN_BASE_URL;
+  return effective.replace(/\/+$/, '');
+}
+
+export function buildTileArtifactPublicUrl(
+  fileName: string,
+  rawBaseUrl?: string,
+): string {
+  const base = resolveTilesPublicBaseUrl(rawBaseUrl);
+  const cleanFile = fileName.replace(/^\/+/, '');
+  return `${base}/${cleanFile}`;
+}
 
 const EPOCH_DEFINITIONS: Array<{
   id: string;
@@ -282,8 +311,15 @@ function buildPiecewiseYearTransitions(
   return intervals;
 }
 
-export async function runTilesBuild(): Promise<TemporalManifest> {
+export interface RunTilesBuildOptions {
+  tilesBaseUrl?: string;
+}
+
+export async function runTilesBuild(
+  options: RunTilesBuildOptions = {},
+): Promise<TemporalManifest> {
   const t0 = performance.now();
+  const tilesBaseUrl = resolveTilesPublicBaseUrl(options.tilesBaseUrl);
   const osmGeoms = await loadAllOsmBoundaries();
   seedOsmGeometryCache(osmGeoms);
 
@@ -335,7 +371,7 @@ export async function runTilesBuild(): Promise<TemporalManifest> {
     });
     detailEpochs.push({
       id: ep.id,
-      url: `/tiles/${ep.fileName}`,
+      url: buildTileArtifactPublicUrl(ep.fileName, tilesBaseUrl),
       labelEn: ep.labelEn,
       labelZh: ep.labelZh,
       minYear: ep.minYear,
@@ -361,7 +397,7 @@ export async function runTilesBuild(): Promise<TemporalManifest> {
     catalogSig: catalog.catalogSig,
     macroArchive: {
       id: 'macro',
-      url: `/tiles/${macroFileName}`,
+      url: buildTileArtifactPublicUrl(macroFileName, tilesBaseUrl),
       minZoom: 0,
       maxZoom: 4,
     },
@@ -410,7 +446,7 @@ export async function runTilesBuild(): Promise<TemporalManifest> {
 
   const elapsedMs = Math.round(performance.now() - t0);
   console.log(
-    `[tiles:build] Completed in ${elapsedMs}ms: ${macroFileName} (${(
+    `[tiles:build] Completed in ${elapsedMs}ms (CDN prefix: ${tilesBaseUrl}): ${macroFileName} (${(
       macroResult.byteLength / 1024
     ).toFixed(1)} KB), ${detailEpochs.length} detail archives, temporal_manifest.json (${(
       fs.statSync(manifestPath).size / 1024
