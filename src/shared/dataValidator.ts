@@ -190,6 +190,26 @@ function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v.trim().length > 0;
 }
 
+function validateHistoricalYear(
+  v: unknown,
+  fieldPath: string,
+  fieldLabel: string,
+  errors: ValidationIssue[],
+): v is number {
+  if (!isInteger(v)) {
+    errors.push({ path: fieldPath, message: `${fieldLabel} must be an integer.` });
+    return false;
+  }
+  if (v === 0) {
+    errors.push({
+      path: fieldPath,
+      message: `${fieldLabel} cannot be 0 (historical calendar skips Year 0 between -1 BCE and 1 CE).`,
+    });
+    return false;
+  }
+  return true;
+}
+
 function validateLonLat(
   val: unknown,
   fieldPath: string,
@@ -346,6 +366,14 @@ function validateKeyframes(
       });
       return;
     }
+    if (item[0] === 0) {
+      errors.push({
+        path: `${fieldPath}[${idx}][0]`,
+        message:
+          'Keyframe year cannot be 0 (historical calendar skips Year 0 between -1 BCE and 1 CE).',
+      });
+      return;
+    }
     if (item[1] < 0 || (maxVal !== undefined && item[1] > maxVal)) {
       errors.push({
         path: `${fieldPath}[${idx}][1]`,
@@ -470,13 +498,24 @@ function validateBooksArray(
         seenIds.add(raw.id);
       }
     }
-    if (raw.startYear !== undefined && !isInteger(raw.startYear)) {
-      errors.push({ path: `${p}.startYear`, message: 'startYear must be an integer.' });
+    if (
+      raw.year === 0 ||
+      (typeof raw.year === 'string' && raw.year.trim() === '0')
+    ) {
+      errors.push({
+        path: `${p}.year`,
+        message: 'year cannot be 0 (historical calendar skips Year 0 between -1 BCE and 1 CE).',
+      });
     }
-    if (raw.endYear !== undefined && !isInteger(raw.endYear)) {
-      errors.push({ path: `${p}.endYear`, message: 'endYear must be an integer.' });
-    }
-    if (isInteger(raw.startYear) && isInteger(raw.endYear) && raw.startYear > raw.endYear) {
+    const validBookStart =
+      raw.startYear !== undefined
+        ? validateHistoricalYear(raw.startYear, `${p}.startYear`, 'startYear', errors)
+        : false;
+    const validBookEnd =
+      raw.endYear !== undefined
+        ? validateHistoricalYear(raw.endYear, `${p}.endYear`, 'endYear', errors)
+        : false;
+    if (validBookStart && validBookEnd && raw.startYear > raw.endYear) {
       errors.push({ path: `${p}.startYear`, message: 'startYear cannot be greater than endYear.' });
     }
     const bbox = validateGeoBBox(raw.bbox, `${p}.bbox`, errors);
@@ -494,11 +533,13 @@ function validateBooksArray(
         title: raw.title.trim(),
         ...(titleI18n ? { titleI18n } : {}),
         ...(typeof raw.author === 'string' ? { author: raw.author.trim() } : {}),
-        ...(typeof raw.year === 'string' || isInteger(raw.year) ? { year: raw.year } : {}),
+        ...(typeof raw.year === 'string' || (isInteger(raw.year) && raw.year !== 0)
+          ? { year: raw.year }
+          : {}),
         ...(typeof raw.region === 'string' ? { region: raw.region.trim() } : {}),
         ...(typeof raw.era === 'string' ? { era: raw.era.trim() } : {}),
-        ...(isInteger(raw.startYear) ? { startYear: raw.startYear } : {}),
-        ...(isInteger(raw.endYear) ? { endYear: raw.endYear } : {}),
+        ...(validBookStart ? { startYear: raw.startYear } : {}),
+        ...(validBookEnd ? { endYear: raw.endYear } : {}),
         ...(bbox ? { bbox } : {}),
         ...(relatedLayers ? { relatedLayers } : {}),
         ...(typeof raw.isbn === 'string' ? { isbn: raw.isbn.trim() } : {}),
@@ -549,16 +590,19 @@ function validateCustomEventsArray(
         seenIds.add(raw.id);
       }
     }
-    if (raw.year !== undefined && !isInteger(raw.year)) {
-      errors.push({ path: `${p}.year`, message: 'year must be an integer.' });
-    }
-    if (raw.startYear !== undefined && !isInteger(raw.startYear)) {
-      errors.push({ path: `${p}.startYear`, message: 'startYear must be an integer.' });
-    }
-    if (raw.endYear !== undefined && !isInteger(raw.endYear)) {
-      errors.push({ path: `${p}.endYear`, message: 'endYear must be an integer.' });
-    }
-    if (isInteger(raw.startYear) && isInteger(raw.endYear) && raw.startYear > raw.endYear) {
+    const validEvYear =
+      raw.year !== undefined
+        ? validateHistoricalYear(raw.year, `${p}.year`, 'year', errors)
+        : false;
+    const validEvStart =
+      raw.startYear !== undefined
+        ? validateHistoricalYear(raw.startYear, `${p}.startYear`, 'startYear', errors)
+        : false;
+    const validEvEnd =
+      raw.endYear !== undefined
+        ? validateHistoricalYear(raw.endYear, `${p}.endYear`, 'endYear', errors)
+        : false;
+    if (validEvStart && validEvEnd && raw.startYear > raw.endYear) {
       errors.push({ path: `${p}.startYear`, message: 'startYear cannot be greater than endYear.' });
     }
     const coords =
@@ -580,9 +624,9 @@ function validateCustomEventsArray(
         ...(isNonEmptyString(raw.title) ? { title: raw.title.trim() } : {}),
         ...(isNonEmptyString(raw.nameZh) ? { nameZh: raw.nameZh.trim() } : {}),
         ...(nameI18n ? { nameI18n } : {}),
-        ...(isInteger(raw.year) ? { year: raw.year } : {}),
-        ...(isInteger(raw.startYear) ? { startYear: raw.startYear } : {}),
-        ...(isInteger(raw.endYear) ? { endYear: raw.endYear } : {}),
+        ...(validEvYear ? { year: raw.year } : {}),
+        ...(validEvStart ? { startYear: raw.startYear } : {}),
+        ...(validEvEnd ? { endYear: raw.endYear } : {}),
         ...(coords ? { coords } : {}),
         ...(bbox ? { bbox } : {}),
         ...(typeof raw.locationNameZh === 'string'
@@ -689,6 +733,20 @@ export function validateImportPayload(
     };
   }
 
+  if (
+    rawPayload.type === 'FeatureCollection' ||
+    rawPayload.type === 'Feature' ||
+    Array.isArray(rawPayload.features) ||
+    'coordinates' in rawPayload ||
+    'geometry' in rawPayload
+  ) {
+    errors.push({
+      path: 'type',
+      message:
+        'Raw GeoJSON / handwritten polygon coordinates are prohibited; provide an AtlasImportBundle object binding canonical OpenStreetMap IDs (osmIds).',
+    });
+  }
+
   if (rawPayload.schemaVersion !== undefined && rawPayload.schemaVersion !== '1.0.0') {
     errors.push({
       path: 'schemaVersion',
@@ -717,6 +775,13 @@ export function validateImportPayload(
           return;
         }
         const beforeCount = errors.length;
+        if ('coordinates' in raw || 'polygon' in raw || 'geometry' in raw || 'geojson' in raw) {
+          errors.push({
+            path: p,
+            message:
+              'Handwritten polygon coordinates are prohibited on polities; bind territory parcels via canonical OpenStreetMap IDs in territories[].osmIds.',
+          });
+        }
         if (!isNonEmptyString(raw.id)) {
           errors.push({ path: `${p}.id`, message: 'id is required.' });
         } else if (seen.has(raw.id)) {
@@ -730,13 +795,19 @@ export function validateImportPayload(
         if (!isNonEmptyString(raw.nameEn)) {
           errors.push({ path: `${p}.nameEn`, message: 'nameEn is required.' });
         }
-        if (!isInteger(raw.startYear)) {
-          errors.push({ path: `${p}.startYear`, message: 'startYear must be an integer.' });
-        }
-        if (!isInteger(raw.endYear)) {
-          errors.push({ path: `${p}.endYear`, message: 'endYear must be an integer.' });
-        }
-        if (isInteger(raw.startYear) && isInteger(raw.endYear) && raw.startYear > raw.endYear) {
+        const validPolStart = validateHistoricalYear(
+          raw.startYear,
+          `${p}.startYear`,
+          'startYear',
+          errors,
+        );
+        const validPolEnd = validateHistoricalYear(
+          raw.endYear,
+          `${p}.endYear`,
+          'endYear',
+          errors,
+        );
+        if (validPolStart && validPolEnd && raw.startYear > raw.endYear) {
           errors.push({ path: `${p}.startYear`, message: 'startYear cannot exceed endYear.' });
         }
         if (
@@ -745,11 +816,16 @@ export function validateImportPayload(
         ) {
           errors.push({
             path: `${p}.representativeColor`,
-            message: 'Must be a #RRGGBB hex color.',
+            message:
+              'Must be a #RRGGBB hex color (e.g. "#1D4ED8"); RGB functions or shorthand colors are not allowed.',
           });
         }
         if (typeof raw.borderColor !== 'string' || !HEX_COLOR_RE.test(raw.borderColor)) {
-          errors.push({ path: `${p}.borderColor`, message: 'Must be a #RRGGBB hex color.' });
+          errors.push({
+            path: `${p}.borderColor`,
+            message:
+              'Must be a #RRGGBB hex color (e.g. "#60A5FA"); RGB functions or shorthand colors are not allowed.',
+          });
         }
 
         let boundaryMode: 'demarcated' | 'unbounded' | undefined;
@@ -886,7 +962,14 @@ export function validateImportPayload(
           return;
         }
         const beforeCount = errors.length;
-        if ('coordinates' in raw || 'polygon' in raw || 'geometry' in raw) {
+        if (
+          'coordinates' in raw ||
+          'polygon' in raw ||
+          'geometry' in raw ||
+          'geojson' in raw ||
+          'rings' in raw ||
+          'multiPolygon' in raw
+        ) {
           errors.push({
             path: p,
             message:
@@ -903,13 +986,19 @@ export function validateImportPayload(
         if (!isNonEmptyString(raw.nameZh)) {
           errors.push({ path: `${p}.nameZh`, message: 'nameZh is required.' });
         }
-        if (!isInteger(raw.validFrom)) {
-          errors.push({ path: `${p}.validFrom`, message: 'validFrom must be an integer.' });
-        }
-        if (!isInteger(raw.validTo)) {
-          errors.push({ path: `${p}.validTo`, message: 'validTo must be an integer.' });
-        }
-        if (isInteger(raw.validFrom) && isInteger(raw.validTo) && raw.validFrom > raw.validTo) {
+        const validTerrFrom = validateHistoricalYear(
+          raw.validFrom,
+          `${p}.validFrom`,
+          'validFrom',
+          errors,
+        );
+        const validTerrTo = validateHistoricalYear(
+          raw.validTo,
+          `${p}.validTo`,
+          'validTo',
+          errors,
+        );
+        if (validTerrFrom && validTerrTo && raw.validFrom > raw.validTo) {
           errors.push({ path: `${p}.validFrom`, message: 'validFrom cannot exceed validTo.' });
         }
         if (
@@ -1035,13 +1124,19 @@ export function validateImportPayload(
         if (!isFiniteNumber(raw.radiusDegLat) || raw.radiusDegLat <= 0) {
           errors.push({ path: `${p}.radiusDegLat`, message: 'radiusDegLat must be > 0.' });
         }
-        if (!isInteger(raw.validFrom)) {
-          errors.push({ path: `${p}.validFrom`, message: 'validFrom must be an integer.' });
-        }
-        if (!isInteger(raw.validTo)) {
-          errors.push({ path: `${p}.validTo`, message: 'validTo must be an integer.' });
-        }
-        if (isInteger(raw.validFrom) && isInteger(raw.validTo) && raw.validFrom > raw.validTo) {
+        const validPopFrom = validateHistoricalYear(
+          raw.validFrom,
+          `${p}.validFrom`,
+          'validFrom',
+          errors,
+        );
+        const validPopTo = validateHistoricalYear(
+          raw.validTo,
+          `${p}.validTo`,
+          'validTo',
+          errors,
+        );
+        if (validPopFrom && validPopTo && raw.validFrom > raw.validTo) {
           errors.push({ path: `${p}.validFrom`, message: 'validFrom cannot exceed validTo.' });
         }
         const densityKeyframes = validateKeyframes(
@@ -1111,13 +1206,19 @@ export function validateImportPayload(
         if (!isFiniteNumber(raw.spreadDeg) || raw.spreadDeg <= 0) {
           errors.push({ path: `${p}.spreadDeg`, message: 'spreadDeg must be > 0.' });
         }
-        if (!isInteger(raw.validFrom)) {
-          errors.push({ path: `${p}.validFrom`, message: 'validFrom must be an integer.' });
-        }
-        if (!isInteger(raw.validTo)) {
-          errors.push({ path: `${p}.validTo`, message: 'validTo must be an integer.' });
-        }
-        if (isInteger(raw.validFrom) && isInteger(raw.validTo) && raw.validFrom > raw.validTo) {
+        const validNlFrom = validateHistoricalYear(
+          raw.validFrom,
+          `${p}.validFrom`,
+          'validFrom',
+          errors,
+        );
+        const validNlTo = validateHistoricalYear(
+          raw.validTo,
+          `${p}.validTo`,
+          'validTo',
+          errors,
+        );
+        if (validNlFrom && validNlTo && raw.validFrom > raw.validTo) {
           errors.push({ path: `${p}.validFrom`, message: 'validFrom cannot exceed validTo.' });
         }
         const intensityKeyframes = validateKeyframes(
@@ -1188,17 +1289,19 @@ export function validateImportPayload(
         if (!isNonEmptyString(raw.destinationName)) {
           errors.push({ path: `${p}.destinationName`, message: 'destinationName is required.' });
         }
-        if (!isInteger(raw.openedYear)) {
-          errors.push({ path: `${p}.openedYear`, message: 'openedYear must be an integer.' });
-        }
-        if (!isInteger(raw.closedYear)) {
-          errors.push({ path: `${p}.closedYear`, message: 'closedYear must be an integer.' });
-        }
-        if (
-          isInteger(raw.openedYear) &&
-          isInteger(raw.closedYear) &&
-          raw.openedYear > raw.closedYear
-        ) {
+        const validOpened = validateHistoricalYear(
+          raw.openedYear,
+          `${p}.openedYear`,
+          'openedYear',
+          errors,
+        );
+        const validClosed = validateHistoricalYear(
+          raw.closedYear,
+          `${p}.closedYear`,
+          'closedYear',
+          errors,
+        );
+        if (validOpened && validClosed && raw.openedYear > raw.closedYear) {
           errors.push({ path: `${p}.openedYear`, message: 'openedYear cannot exceed closedYear.' });
         }
         const waypoints: [number, number][] = [];
@@ -1438,13 +1541,19 @@ export function validateImportPayload(
             message: `causeCategory must be one of: ${Array.from(VALID_CAUSE_CATEGORIES).join(', ')}.`,
           });
         }
-        if (!isInteger(raw.startYear)) {
-          errors.push({ path: `${p}.startYear`, message: 'startYear must be an integer.' });
-        }
-        if (!isInteger(raw.endYear)) {
-          errors.push({ path: `${p}.endYear`, message: 'endYear must be an integer.' });
-        }
-        if (isInteger(raw.startYear) && isInteger(raw.endYear) && raw.startYear > raw.endYear) {
+        const validMcStart = validateHistoricalYear(
+          raw.startYear,
+          `${p}.startYear`,
+          'startYear',
+          errors,
+        );
+        const validMcEnd = validateHistoricalYear(
+          raw.endYear,
+          `${p}.endYear`,
+          'endYear',
+          errors,
+        );
+        if (validMcStart && validMcEnd && raw.startYear > raw.endYear) {
           errors.push({ path: `${p}.startYear`, message: 'startYear cannot exceed endYear.' });
         }
         if (!isNonEmptyString(raw.locationNameZh)) {
@@ -1533,17 +1642,19 @@ export function validateImportPayload(
         if (!isNonEmptyString(raw.targetBodyId)) {
           errors.push({ path: `${p}.targetBodyId`, message: 'targetBodyId is required.' });
         }
-        if (!isInteger(raw.launchYear)) {
-          errors.push({ path: `${p}.launchYear`, message: 'launchYear must be an integer.' });
-        }
-        if (!isInteger(raw.arrivalYear)) {
-          errors.push({ path: `${p}.arrivalYear`, message: 'arrivalYear must be an integer.' });
-        }
-        if (
-          isInteger(raw.launchYear) &&
-          isInteger(raw.arrivalYear) &&
-          raw.launchYear > raw.arrivalYear
-        ) {
+        const validLaunch = validateHistoricalYear(
+          raw.launchYear,
+          `${p}.launchYear`,
+          'launchYear',
+          errors,
+        );
+        const validArrival = validateHistoricalYear(
+          raw.arrivalYear,
+          `${p}.arrivalYear`,
+          'arrivalYear',
+          errors,
+        );
+        if (validLaunch && validArrival && raw.launchYear > raw.arrivalYear) {
           errors.push({
             path: `${p}.launchYear`,
             message: 'launchYear cannot exceed arrivalYear.',
@@ -1571,11 +1682,13 @@ export function validateImportPayload(
             if (
               !isInteger(pr.activeFromYear) ||
               !isInteger(pr.activeToYear) ||
+              pr.activeFromYear === 0 ||
+              pr.activeToYear === 0 ||
               pr.activeFromYear > pr.activeToYear
             ) {
               errors.push({
                 path: `${prPath}.activeFromYear`,
-                message: 'Invalid activeFromYear/activeToYear.',
+                message: 'Invalid activeFromYear/activeToYear (must be non-zero integers with activeFromYear <= activeToYear).',
               });
               return;
             }
@@ -1606,9 +1719,10 @@ export function validateImportPayload(
               typeof sb.kind !== 'string' ||
               !VALID_SURFACE_BASE_KINDS.has(sb.kind) ||
               !isInteger(sb.landedYear) ||
+              sb.landedYear === 0 ||
               !sbCoords
             ) {
-              errors.push({ path: sbPath, message: 'Invalid SurfaceBase fields.' });
+              errors.push({ path: sbPath, message: 'Invalid SurfaceBase fields (landedYear must be a non-zero integer).' });
               return;
             }
             surfaceBases.push({

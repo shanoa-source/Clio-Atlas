@@ -41,6 +41,8 @@
 
 ```bash
 npm install
+# Validate, preview diff & upsert JSON into data/imports/atlas_bundle.json (optional --git-commit / --hot-reload)
+npm run data:import -- <dataset.json> [--git-commit] [--hot-reload https://your-domain.org]
 # Build .pmtiles archives & temporal_manifest.json (defaults to https://tiles.clioatlas.org)
 TILES_CDN_BASE_URL=https://tiles.clioatlas.org npm run tiles:build
 npm run dev

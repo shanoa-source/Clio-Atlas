@@ -11,6 +11,7 @@
     "cf:dev": "vite build && npx wrangler pages dev dist",
     "cf:deploy": "vite build && npx wrangler pages deploy dist",
     "osm:resolve": "tsx scripts/resolve-osm-ids.ts",
+    "data:import": "tsx scripts/import-data.ts",
     "tiles:build": "tsx scripts/build-pmtiles.ts",
     "clean": "rm -rf dist server.js .wrangler",
     "lint": "tsc --noEmit"
