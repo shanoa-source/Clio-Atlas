@@ -928,7 +928,7 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
 
   return (
     <div
-      className="relative w-full h-full overflow-hidden bg-[#04060B]"
+      className="relative w-full h-full overflow-hidden bg-[#05070C]"
       data-testid={`deep-space-${spaceStage}`}
     >
       <div ref={mountRef} className="w-full h-full" />
@@ -959,7 +959,7 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
                     y,
                   )}px, 0) translate(-50%, -100%)`,
                 }}
-                className="absolute top-0 left-0 z-10 px-2.5 py-1 rounded atlas-chassis text-xs font-medium text-slate-100 hover:border-sky-400/70 transition-colors whitespace-nowrap cursor-pointer"
+                className="absolute top-0 left-0 z-10 px-2.5 py-1 rounded-lg atlas-chassis text-xs font-medium text-slate-100 hover:border-sky-400/60 transition-colors whitespace-nowrap cursor-pointer atlas-focus"
               >
                 {bLoc.name}
               </button>
@@ -968,11 +968,11 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
 
           <aside
             aria-label={ui.solarPanelAria}
-            className="absolute top-15 left-4 z-10 w-80 max-w-[calc(100vw-2rem)] rounded-lg atlas-chassis atlas-reticle p-4 text-slate-200"
+            className="absolute top-16 left-4 z-10 w-80 max-w-[calc(100vw-2rem)] rounded-2xl atlas-chassis atlas-surface-rim p-4 text-slate-200"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-white tracking-tight">
+                <h2 className="font-display text-sm font-semibold text-white tracking-tight">
                   {ui.solarPanelTitle}
                 </h2>
                 <p className="text-[11px] text-slate-400 mt-0.5">{ui.solarPanelSubtitle}</p>
@@ -980,13 +980,13 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
               <button
                 type="button"
                 onClick={() => onSpaceStageChange('earth', 'earth')}
-                className="px-3 py-1.5 rounded-md bg-sky-400 hover:bg-sky-300 text-xs font-semibold text-slate-950 transition-colors whitespace-nowrap cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-xs font-semibold text-slate-950 transition-colors whitespace-nowrap cursor-pointer atlas-focus"
               >
                 {ui.returnEarthBtn}
               </button>
             </div>
 
-            <div className="mt-3.5 pt-3 border-t border-white/[0.07]">
+            <div className="mt-3.5 pt-3 border-t border-white/[0.08]">
               <div className="text-[11px] text-slate-400 mb-2">{ui.selectBodyHint}</div>
               <div className="grid grid-cols-4 gap-1.5">
                 {solarBodies.filter((b) => b.kind !== 'star').map((b) => {
@@ -1004,7 +1004,7 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
                           onSpaceStageChange('body_detail', b.id);
                         }
                       }}
-                      className="py-1.5 px-1.5 rounded-md atlas-well hover:border-sky-400/50 text-xs font-medium text-slate-200 hover:text-white transition-colors truncate cursor-pointer"
+                      className="py-1.5 px-1.5 rounded-lg atlas-well hover:border-sky-400/45 text-xs font-medium text-slate-200 hover:text-white transition-colors truncate cursor-pointer atlas-focus"
                     >
                       {bLoc.name}
                     </button>
@@ -1013,9 +1013,9 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
               </div>
             </div>
 
-            <div className="mt-3.5 pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs text-slate-400">
+            <div className="mt-3.5 pt-3 border-t border-white/[0.08] flex items-center justify-between text-xs text-slate-400">
               <span>{ui.activeMissionsLabel}</span>
-              <span className="font-mono tabular-nums text-sky-300 font-semibold">
+              <span className="font-mono tabular-nums text-[#E2C08D] font-semibold">
                 {ui.activeMissionsUnit(activeMissionCount)}
               </span>
             </div>
@@ -1027,11 +1027,11 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
       {spaceStage === 'body_detail' && (
         <aside
           aria-label={ui.bodyInspectorAria}
-          className="absolute top-15 left-4 z-10 w-80 max-w-[calc(100vw-2rem)] rounded-lg atlas-chassis atlas-reticle p-4 text-slate-200"
+          className="absolute top-16 left-4 z-10 w-80 max-w-[calc(100vw-2rem)] rounded-2xl atlas-chassis atlas-surface-rim p-4 text-slate-200"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-white tracking-tight truncate">
+              <h2 className="font-display text-sm font-semibold text-white tracking-tight truncate">
                 {focusedLoc.name} · {ui.bodyInspectorSuffix}
               </h2>
               <div className="text-[11px] text-slate-400 mt-0.5 truncate">
@@ -1042,14 +1042,14 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
               <button
                 type="button"
                 onClick={() => onSpaceStageChange('solar_system', focusedBodySpec.id)}
-                className="px-2.5 py-1.5 rounded-md atlas-well hover:border-sky-400/45 text-xs text-slate-200 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg atlas-well hover:border-sky-400/45 text-xs text-slate-200 hover:text-white transition-colors whitespace-nowrap cursor-pointer atlas-focus"
               >
                 {ui.solarPlaneBtn}
               </button>
               <button
                 type="button"
                 onClick={() => onSpaceStageChange('earth', 'earth')}
-                className="px-2.5 py-1.5 rounded-md bg-sky-400 hover:bg-sky-300 text-xs font-semibold text-slate-950 transition-colors whitespace-nowrap cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-xs font-semibold text-slate-950 transition-colors whitespace-nowrap cursor-pointer atlas-focus"
               >
                 {ui.returnEarthBtn}
               </button>
@@ -1058,10 +1058,10 @@ export const DeepSpaceStage: React.FC<DeepSpaceStageProps> = ({
 
           <p className="text-xs text-slate-300 mt-3 leading-relaxed">{focusedLoc.description}</p>
 
-          <div className="mt-3.5 pt-3 border-t border-white/[0.07] space-y-2 text-xs">
+          <div className="mt-3.5 pt-3 border-t border-white/[0.08] space-y-2 text-xs">
             <div className="flex items-center justify-between text-slate-400">
               <span>{ui.currentEpochLabel}</span>
-              <span className="font-mono tabular-nums text-slate-100">
+              <span className="font-mono tabular-nums text-[#E2C08D]">
                 {formatYearByLang(currentYear, language)}
               </span>
             </div>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AppLanguage, OverlayLayerId, SelectedEntity } from '../types/history';
@@ -30,6 +30,8 @@ const QUANTITATIVE_SCALE_IDS: OverlayLayerId[] = [
   'transport_routes',
 ];
 
+const PANEL_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
 export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
   language,
   selectedEntity,
@@ -39,6 +41,15 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 }) => {
   const ui = UI_TEXT[language];
   const activeScaleLayers = QUANTITATIVE_SCALE_IDS.filter((id) => activeLayers.includes(id));
+
+  useEffect(() => {
+    if (!selectedEntity) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedEntity, onClose]);
 
   const localizedPolity =
     selectedEntity?.kind === 'polity' ? localizePolity(selectedEntity.phase, language) : null;
@@ -72,41 +83,41 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
         {activeScaleLayers.length > 0 && (
           <motion.aside
             key="multi-layer-colorbar"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: PANEL_EASE }}
             aria-label={ui.scaleLegendAria}
             data-testid="quantitative-scale-legend"
-            className={`pointer-events-auto fixed bottom-[174px] ${
-              sidebarOpen ? 'right-3 sm:right-4 lg:right-[384px]' : 'right-3 sm:right-4'
-            } z-20 w-64 max-h-[280px] overflow-y-auto atlas-scroll rounded-lg atlas-chassis atlas-reticle px-3.5 py-2.5 text-slate-200 divide-y divide-white/[0.07]`}
+            className={`pointer-events-auto fixed bottom-[184px] ${
+              sidebarOpen ? 'right-3 sm:right-4 lg:right-[392px]' : 'right-3 sm:right-4'
+            } z-20 w-64 max-h-[270px] overflow-y-auto atlas-scroll rounded-xl atlas-chassis atlas-surface-rim px-4 py-3 text-slate-200 divide-y divide-white/[0.07] transition-[right] duration-200 ease-out`}
           >
             {activeScaleLayers.map((layerId, idx) => (
-              <div key={layerId} className={idx === 0 ? 'pb-2 last:pb-0' : 'py-2 last:pb-0'}>
+              <div key={layerId} className={idx === 0 ? 'pb-2.5 last:pb-0' : 'py-2.5 last:pb-0'}>
                 {layerId === 'mortality_catastrophe' && (
                   <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1.5">
                       <span className="font-medium">{ui.mortScaleTitle}</span>
                       <span className="font-mono tabular-nums text-slate-400">
                         {ui.mortScaleUnit}
                       </span>
                     </div>
                     <div
-                      className="h-1.5 w-full rounded-[2px] ring-1 ring-inset ring-white/15"
+                      className="h-1.5 w-full rounded-full ring-1 ring-inset ring-white/10"
                       style={{
                         background:
                           'linear-gradient(90deg, #FECDD3 0%, #FDA4AF 24%, #EF4444 54%, #B91C1C 78%, #54050C 100%)',
                       }}
                     />
-                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1">
+                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1.5">
                       <span>{ui.mortTicks[0]}</span>
                       <span>{ui.mortTicks[1]}</span>
                       <span>{ui.mortTicks[2]}</span>
                       <span>{ui.mortTicks[3]}</span>
                     </div>
                     {activeScaleLayers.length === 1 && (
-                      <div className="flex justify-between text-[10px] text-slate-400 mt-1 pt-1 border-t border-white/[0.05]">
+                      <div className="flex justify-between text-[10px] text-slate-400 mt-1.5 pt-1.5 border-t border-white/[0.06]">
                         <span>{ui.mortLowLabel}</span>
                         <span>{ui.mortHighLabel}</span>
                       </div>
@@ -116,27 +127,27 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 
                 {layerId === 'population_density' && (
                   <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1.5">
                       <span className="font-medium">{ui.popScaleTitle}</span>
                       <span className="font-mono tabular-nums text-slate-400">
                         {ui.popScaleUnit}
                       </span>
                     </div>
                     <div
-                      className="h-1.5 w-full rounded-[2px] ring-1 ring-inset ring-white/15"
+                      className="h-1.5 w-full rounded-full ring-1 ring-inset ring-white/10"
                       style={{
                         background:
                           'linear-gradient(90deg, #2563EB 0%, #3B82F6 24%, #4E86B4 45%, #A67846 68%, #7C3F18 86%, #441C0A 100%)',
                       }}
                     />
-                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1">
+                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1.5">
                       <span>15</span>
                       <span>55</span>
                       <span>105</span>
                       <span>160+</span>
                     </div>
                     {activeScaleLayers.length === 1 && (
-                      <div className="flex justify-between text-[10px] text-slate-400 mt-1 pt-1 border-t border-white/[0.05]">
+                      <div className="flex justify-between text-[10px] text-slate-400 mt-1.5 pt-1.5 border-t border-white/[0.06]">
                         <span>{ui.popLowLabel}</span>
                         <span>{ui.popHighLabel}</span>
                       </div>
@@ -146,27 +157,27 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 
                 {layerId === 'night_lights' && (
                   <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1.5">
                       <span className="font-medium">{ui.nightScaleTitle}</span>
                       <span className="font-mono tabular-nums text-slate-400">
                         {ui.nightScaleUnit}
                       </span>
                     </div>
                     <div
-                      className="h-1.5 w-full rounded-[2px] ring-1 ring-inset ring-white/15"
+                      className="h-1.5 w-full rounded-full ring-1 ring-inset ring-white/10"
                       style={{
                         background:
                           'linear-gradient(90deg, #78350F 0%, #D97706 30%, #F59E0B 58%, #FBBF24 80%, #FEF9C3 100%)',
                       }}
                     />
-                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1">
+                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1.5">
                       <span>15</span>
                       <span>60</span>
                       <span>110</span>
                       <span>{ui.nightMaxTickUnit}</span>
                     </div>
                     {activeScaleLayers.length === 1 && (
-                      <div className="flex justify-between text-[10px] text-slate-400 mt-1 pt-1 border-t border-white/[0.05]">
+                      <div className="flex justify-between text-[10px] text-slate-400 mt-1.5 pt-1.5 border-t border-white/[0.06]">
                         <span>{ui.nightLowLabel}</span>
                         <span>{ui.nightHighLabel}</span>
                       </div>
@@ -176,27 +187,27 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 
                 {layerId === 'transport_routes' && (
                   <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-200 mb-1.5">
                       <span className="font-medium">{ui.routeScaleTitle}</span>
                       <span className="font-mono tabular-nums text-slate-400">
                         {ui.routeScaleUnit}
                       </span>
                     </div>
                     <div
-                      className="h-1.5 w-full rounded-[2px] ring-1 ring-inset ring-white/15"
+                      className="h-1.5 w-full rounded-full ring-1 ring-inset ring-white/10"
                       style={{
                         background:
                           'linear-gradient(90deg, #FFFFFF 0%, #FECACA 34%, #F87171 64%, #DC2626 84%, #991B1B 100%)',
                       }}
                     />
-                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1">
+                    <div className="flex justify-between text-[10px] text-slate-300 font-mono tabular-nums mt-1.5">
                       <span>30</span>
                       <span>150</span>
                       <span>300</span>
                       <span>450+</span>
                     </div>
                     {activeScaleLayers.length === 1 && (
-                      <div className="flex justify-between text-[10px] text-slate-400 mt-1 pt-1 border-t border-white/[0.05]">
+                      <div className="flex justify-between text-[10px] text-slate-400 mt-1.5 pt-1.5 border-t border-white/[0.06]">
                         <span>{ui.routeLowLabel}</span>
                         <span>{ui.routeHighLabel}</span>
                       </div>
@@ -209,20 +220,20 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Contextual On-Click Inspector Panel */}
+      {/* Contextual On-Click Entity Inspector Card */}
       <AnimatePresence>
         {selectedEntity && (
           <motion.aside
             key="entity-detail-card"
-            initial={{ opacity: 0, x: 14 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 14 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ opacity: 0, x: 16, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 16, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: PANEL_EASE }}
             aria-label={ui.inspectorAria}
             data-testid="entity-detail-popover"
-            className={`pointer-events-auto fixed top-14 ${
-              sidebarOpen ? 'right-3 sm:right-4 lg:right-[384px]' : 'right-3 sm:right-4'
-            } z-20 w-84 max-w-[calc(100vw-1.5rem)] rounded-lg atlas-chassis atlas-reticle p-4 text-slate-100`}
+            className={`pointer-events-auto fixed top-16 ${
+              sidebarOpen ? 'right-3 sm:right-4 lg:right-[392px]' : 'right-3 sm:right-4'
+            } z-20 w-84 max-w-[calc(100vw-1.5rem)] rounded-2xl atlas-popover atlas-surface-rim p-4 text-slate-100 transition-[right] duration-200 ease-out`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -234,10 +245,10 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
                       flagAsset={selectedEntity.phase.flagAsset}
                       label={selectedEntity.phase.flagLabel}
                       language={language}
-                      className="w-11 h-7 shrink-0 rounded-[2px] ring-1 ring-white/20"
+                      className="w-11 h-7 shrink-0 rounded-[3px] ring-1 ring-white/20"
                     />
                     <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-white tracking-tight truncate">
+                      <h3 className="font-display text-sm font-semibold text-white tracking-tight truncate">
                         {localizedPolity.name}
                       </h3>
                       <p className="text-[11px] text-slate-400 truncate mt-0.5">
@@ -249,7 +260,7 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 
                 {selectedEntity.kind === 'species' && localizedSp && (
                   <div>
-                    <h3 className="text-sm font-semibold text-emerald-200 tracking-tight">
+                    <h3 className="font-display text-sm font-semibold text-emerald-200 tracking-tight">
                       {localizedSp.commonName}
                     </h3>
                     <p className="text-xs italic text-slate-400 mt-0.5">
@@ -261,7 +272,7 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 
                 {selectedEntity.kind === 'route' && localizedRt && (
                   <div>
-                    <h3 className="text-sm font-semibold text-white tracking-tight">
+                    <h3 className="font-display text-sm font-semibold text-white tracking-tight">
                       {localizedRt.name}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
@@ -272,7 +283,7 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 
                 {selectedEntity.kind === 'catastrophe' && localizedCat && (
                   <div>
-                    <h3 className="text-sm font-semibold text-red-300 tracking-tight">
+                    <h3 className="font-display text-sm font-semibold text-red-300 tracking-tight">
                       {localizedCat.name}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">{localizedCat.location}</p>
@@ -281,7 +292,7 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
 
                 {selectedEntity.kind === 'celestial' && localizedCel && (
                   <div>
-                    <h3 className="text-sm font-semibold text-white tracking-tight">
+                    <h3 className="font-display text-sm font-semibold text-white tracking-tight">
                       {localizedCel.name} · {localizedCel.secondaryName}
                     </h3>
                   </div>
@@ -291,18 +302,18 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0 atlas-focus"
                 aria-label={ui.closeInspectorAria}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="mt-3.5 pt-3 border-t border-white/[0.07] text-xs text-slate-300 space-y-2 leading-relaxed">
+            <div className="mt-3.5 pt-3 border-t border-white/[0.08] text-xs text-slate-300 space-y-2.5 leading-relaxed">
               {selectedEntity.kind === 'polity' && localizedPolity && (
                 <>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400 font-mono tabular-nums">
-                    <span className="whitespace-nowrap text-sky-300">
+                    <span className="whitespace-nowrap text-[#E2C08D]">
                       {selectedEntity.phase.startYear < 0 && selectedEntity.phase.endYear < 0
                         ? language === 'de'
                           ? `${Math.abs(selectedEntity.phase.startYear)}–${Math.abs(selectedEntity.phase.endYear)} v. Chr.`
@@ -327,13 +338,13 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
                     )}
                   </div>
                   {localizedClickedTerritory && (
-                    <div className="text-slate-200 font-medium">
+                    <div className="text-slate-100 font-medium">
                       {ui.clickedTerritoryLabel}
                       {localizedClickedTerritory}
                     </div>
                   )}
-                  <p>{localizedPolity.summary}</p>
-                  <div className="text-[11px] text-slate-500 pt-1 border-t border-white/[0.05]">
+                  <p className="text-slate-300">{localizedPolity.summary}</p>
+                  <div className="text-[11px] text-slate-500 pt-2 border-t border-white/[0.06]">
                     {ui.sourceCitationLabel}
                     {selectedEntity.phase.sourceCitation}
                   </div>
@@ -354,7 +365,7 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
                     {localizedSp.location}
                   </div>
                   <p>{localizedSp.note}</p>
-                  <div className="text-[11px] text-slate-500 pt-1 border-t border-white/[0.05]">
+                  <div className="text-[11px] text-slate-500 pt-2 border-t border-white/[0.06]">
                     {ui.sourceCitationLabel}
                     {selectedEntity.species.sourceCitation}
                   </div>
@@ -373,7 +384,7 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
                     {ui.cargoLabel}
                     {localizedRt.cargo}
                   </p>
-                  <div className="text-[11px] text-slate-500 pt-1 border-t border-white/[0.05]">
+                  <div className="text-[11px] text-slate-500 pt-2 border-t border-white/[0.06]">
                     {ui.sourceCitationLabel}
                     {selectedEntity.route.sourceCitation}
                   </div>
@@ -391,7 +402,7 @@ export const EntityDetailPopover: React.FC<EntityDetailPopoverProps> = ({
                     </span>
                   </div>
                   <p>{localizedCat.note}</p>
-                  <div className="text-[11px] text-slate-500 pt-1 border-t border-white/[0.05]">
+                  <div className="text-[11px] text-slate-500 pt-2 border-t border-white/[0.06]">
                     {ui.sourceCitationLabel}
                     {selectedEntity.catastrophe.sourceCitation}
                   </div>

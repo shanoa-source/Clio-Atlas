@@ -2872,13 +2872,13 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
           {/* Active Draw Tool Instruction Banner */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="pointer-events-auto absolute top-16 left-4 z-20 flex items-center gap-3 px-3.5 py-2 rounded-lg atlas-chassis atlas-reticle text-xs text-slate-200"
+            className="pointer-events-auto absolute top-16 left-4 z-20 flex items-center gap-3 px-4 py-2 rounded-xl atlas-chassis atlas-surface-rim text-xs text-slate-200"
           >
             <span>{drawToolMode === 'box' ? ui.boxModeBanner : ui.circleModeBanner}</span>
             <button
               type="button"
               onClick={onFinishDrawTool}
-              className="px-2 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.15] text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-slate-100 transition-colors cursor-pointer whitespace-nowrap atlas-focus"
             >
               {ui.cancelBtn}
             </button>
@@ -3008,7 +3008,7 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
                         regionCount: polRegionCount,
                       })
                     }
-                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg atlas-chassis atlas-reticle text-slate-100 hover:border-sky-400/65 transition-colors cursor-pointer group"
+                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl atlas-chassis atlas-surface-rim text-slate-100 hover:border-sky-400/55 transition-colors duration-150 cursor-pointer group atlas-focus"
                     aria-label={ui.inspectPolityAria(locPolity.name)}
                   >
                     <HistoricalFlagSvg
@@ -3017,10 +3017,10 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
                       flagAsset={pol.flagAsset}
                       label={pol.flagLabel}
                       language={language}
-                      className="w-9 h-6 shrink-0 rounded-[2px] ring-1 ring-white/20"
+                      className="w-9 h-6 shrink-0 rounded-[3px] ring-1 ring-white/20"
                     />
                     <div className="text-left leading-tight">
-                      <div className="text-xs font-semibold tracking-tight text-white group-hover:text-sky-100 transition-colors whitespace-nowrap">
+                      <div className="font-display text-xs font-semibold tracking-tight text-white group-hover:text-sky-100 transition-colors whitespace-nowrap">
                         {locPolity.name}
                       </div>
                       <div className="text-[10px] text-slate-400 whitespace-nowrap mt-0.5">
@@ -3082,10 +3082,10 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectEntity({ kind: 'species', species })}
-                className="w-[232px] px-3 py-2 rounded-lg atlas-chassis border border-emerald-400/35 text-left hover:border-emerald-400/65 transition-colors cursor-pointer"
+                className="w-[236px] px-3.5 py-2.5 rounded-xl atlas-chassis border border-emerald-400/30 text-left hover:border-emerald-400/60 transition-colors duration-150 cursor-pointer atlas-focus"
                 aria-label={ui.speciesAria(spLoc.commonName)}
               >
-                <div className="text-xs font-semibold text-emerald-200 truncate">
+                <div className="font-display text-xs font-semibold text-emerald-200 truncate">
                   {spLoc.commonName}
                 </div>
                 <div className="text-[11px] text-slate-300 truncate mt-0.5">
@@ -3110,13 +3110,13 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto absolute top-16 left-4 z-10 flex items-center gap-3 px-3.5 py-2 rounded-lg atlas-chassis atlas-reticle text-xs text-slate-300"
+            className="pointer-events-auto absolute top-16 left-4 z-10 flex items-center gap-3 px-4 py-2 rounded-xl atlas-chassis atlas-surface-rim text-xs text-slate-300"
           >
             <span>{ui.scrollToSolarHint}</span>
             <button
               type="button"
               onClick={() => onSpaceStageChange('solar_system', 'moon')}
-              className="px-2.5 py-1 rounded bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-sky-300 font-medium transition-colors whitespace-nowrap cursor-pointer"
+              className="px-3 py-1 rounded-lg bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-sky-200 font-medium transition-colors whitespace-nowrap cursor-pointer atlas-focus"
             >
               {ui.enterSolarBtn}
             </button>

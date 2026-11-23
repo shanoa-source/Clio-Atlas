@@ -5,11 +5,13 @@ import { AtlasBootOverlay } from './components/AtlasBootOverlay';
 import { EntityDetailPopover } from './components/EntityDetailPopover';
 import { GlobalHeaderBar } from './components/GlobalHeaderBar';
 import { GlobalTimelineDock } from './components/GlobalTimelineDock';
-import { IntroStaticPage } from './components/IntroStaticPage';
+import { LegalPage } from './components/LegalPage';
+import { OfficialHomePage } from './components/OfficialHomePage';
 import { RegionOverviewChatSidebar } from './components/RegionOverviewChatSidebar';
 import { MapLibreGlobeStage } from './map/MapLibreGlobeStage';
 import { useOsmResolvedTerritories } from './services/osmBoundaryService';
 import {
+  AtlasDatasetPreset,
   getRuntimeImportedBundle,
   setBackendDatasetsBundle,
   setRuntimeImportedBundle,
@@ -33,6 +35,11 @@ import {
   SUPPORTED_LANGUAGES,
   UI_TEXT,
 } from './i18n/translations';
+import {
+  AppRouteKind,
+  getRouteHeadMeta,
+  resolveAppRoute,
+} from './utils/appRoutes';
 import {
   loadAiChannelConfig,
   resetAiChannelConfig,
@@ -66,15 +73,11 @@ function shouldBypassBootOverlay(): boolean {
   }
 }
 
-function checkIsIntroPath(pathname: string): boolean {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  return clean === '/intro';
-}
-
 export default function App() {
-  const [isIntroRoute, setIsIntroRoute] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? checkIsIntroPath(window.location.pathname) : false,
+  const [route, setRoute] = useState<AppRouteKind>(() =>
+    typeof window !== 'undefined' ? resolveAppRoute(window.location.pathname) : 'home',
   );
+  const isAtlasRoute = route === 'atlas';
 
   // Language option strictly restricted to English ('en', default), Chinese ('zh'), and German ('de')
   const [language, setLanguage] = useState<AppLanguage>(() => {
@@ -114,17 +117,29 @@ export default function App() {
   const [aiConfig, setAiConfig] = useState<AiChannelConfig>(() => loadAiChannelConfig());
   const [aiModalOpen, setAiModalOpen] = useState<boolean>(false);
 
-  const navigateTo = useCallback((nextPath: '/' | '/intro') => {
+  const navigateTo = useCallback((nextTarget: string) => {
     if (typeof window === 'undefined') return;
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
+    const [rawPath, hashPart] = nextTarget.split('#');
+    const cleanPath = rawPath || '/';
+    const fullUrl = hashPart ? `${cleanPath}#${hashPart}` : cleanPath;
+    if (window.location.pathname + window.location.hash !== fullUrl) {
+      window.history.pushState({}, '', fullUrl);
     }
-    setIsIntroRoute(checkIsIntroPath(nextPath));
+    const nextRoute = resolveAppRoute(cleanPath);
+    setRoute(nextRoute);
+    if (hashPart) {
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById(hashPart);
+        if (el) el.scrollIntoView({ behavior: 'smooth' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
-      setIsIntroRoute(checkIsIntroPath(window.location.pathname));
+      setRoute(resolveAppRoute(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -167,7 +182,7 @@ export default function App() {
 
   // Minimum optical calibration settle (420ms) + airgapped failsafe timeout (8500ms)
   useEffect(() => {
-    if (isIntroRoute || bootDismissed) return;
+    if (!isAtlasRoute || bootDismissed) return;
     const minTimer = window.setTimeout(() => {
       setMinBootElapsed(true);
     }, 420);
@@ -180,27 +195,27 @@ export default function App() {
       window.clearTimeout(minTimer);
       window.clearTimeout(failsafeTimer);
     };
-  }, [bootDismissed, isIntroRoute]);
+  }, [bootDismissed, isAtlasRoute]);
 
   // Dismiss entry loader smoothly once fine-grained parcels are rendered on the globe
   useEffect(() => {
-    if (isIntroRoute || bootDismissed) return;
+    if (!isAtlasRoute || bootDismissed) return;
     if (parcelsRendered && minBootElapsed) {
       const settleTimer = window.setTimeout(() => {
         setBootDismissed(true);
       }, 140);
       return () => window.clearTimeout(settleTimer);
     }
-  }, [bootDismissed, parcelsRendered, minBootElapsed, isIntroRoute]);
+  }, [bootDismissed, parcelsRendered, minBootElapsed, isAtlasRoute]);
 
   // Pre-warm lazy DeepSpaceStage Three.js chunk during browser idle time AFTER initial globe boot finishes
   useEffect(() => {
-    if (isIntroRoute || !bootDismissed) return;
+    if (!isAtlasRoute || !bootDismissed) return;
     const idleTimer = window.setTimeout(() => {
       void import('./three/DeepSpaceStage');
     }, 1200);
     return () => window.clearTimeout(idleTimer);
-  }, [bootDismissed, isIntroRoute]);
+  }, [bootDismissed, isAtlasRoute]);
 
   useEffect(() => {
     try {
@@ -208,10 +223,15 @@ export default function App() {
     } catch {
       // Ignore storage write errors in restricted contexts
     }
-    const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === language);
-    document.documentElement.lang = langMeta?.htmlLang ?? 'en';
-    document.title = UI_TEXT[language].pageTitle;
-  }, [language]);
+    if (isAtlasRoute) {
+      const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === language);
+      document.documentElement.lang = langMeta?.htmlLang ?? 'en';
+      document.title = UI_TEXT[language].pageTitle;
+    } else {
+      document.documentElement.lang = 'en';
+      document.title = getRouteHeadMeta(route).title;
+    }
+  }, [language, isAtlasRoute, route]);
 
   useEffect(() => {
     setSelectedEntity((prev) => {
@@ -228,6 +248,7 @@ export default function App() {
 
   // Load all backend-detected datasets (`datasetsBundle`), runtime `bundle`, and `customEvents` uniformly
   useEffect(() => {
+    if (!isAtlasRoute) return;
     let cancelled = false;
     fetch(`/api/overview-config?lang=${encodeURIComponent(language)}`)
       .then((res) => (res.ok ? res.json() : null))
@@ -249,11 +270,11 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [language]);
+  }, [language, isAtlasRoute]);
 
   // Automatic 1-year precision playback (loops within selectedRange when active)
   useEffect(() => {
-    if (!isPlaying || isIntroRoute) return;
+    if (!isPlaying || !isAtlasRoute) return;
     const intervalMs = playbackSpeed === 5 ? 90 : 320;
     const timer = window.setInterval(() => {
       const prev = timelineStore.getLiveYear();
@@ -269,7 +290,7 @@ export default function App() {
       window.clearInterval(timer);
       timelineStore.flushSettledNow();
     };
-  }, [isPlaying, playbackSpeed, selectedRange, isIntroRoute]);
+  }, [isPlaying, playbackSpeed, selectedRange, isAtlasRoute]);
 
   // Smoothly update or dismiss open polity inspector popover across regime changes & polity demise
   useEffect(() => {
@@ -379,6 +400,46 @@ export default function App() {
     setCameraCommand({ id: Date.now() + Math.random(), kind });
   }, []);
 
+  const handleJumpToEpoch = useCallback((preset: AtlasDatasetPreset) => {
+    setIsPlaying(false);
+    setSelectedRange(null);
+    setSpaceStage('earth');
+    timelineStore.setYear(preset.defaultYear, { immediateSettled: true });
+    if (preset.cameraCenter) {
+      setCameraCommand({
+        id: Date.now() + Math.random(),
+        kind: 'fly_to',
+        center: preset.cameraCenter,
+        zoom: preset.cameraZoom ?? 4.8,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAtlasRoute) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (aiModalOpen) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (e.key === 'Escape' && drawToolMode !== 'none') {
+        setDrawToolMode('none');
+        return;
+      }
+      if (!isEditable && e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (target?.tagName === 'BUTTON' || target?.tagName === 'A') return;
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAtlasRoute, aiModalOpen, drawToolMode]);
+
   const handleMapStyleReady = useCallback(() => {
     setMapStyleReady(true);
   }, []);
@@ -403,19 +464,21 @@ export default function App() {
     [],
   );
 
-  if (isIntroRoute) {
-    return (
-      <IntroStaticPage
-        language={language}
-        onChangeLanguage={setLanguage}
-        onLaunchAtlas={() => navigateTo('/')}
-      />
-    );
+  if (route === 'home') {
+    return <OfficialHomePage onNavigate={navigateTo} />;
+  }
+
+  if (route === 'privacy') {
+    return <LegalPage kind="privacy" onNavigate={navigateTo} />;
+  }
+
+  if (route === 'terms') {
+    return <LegalPage kind="terms" onNavigate={navigateTo} />;
   }
 
   return (
     <main
-      className="relative w-screen h-screen overflow-hidden bg-[#04060B] text-slate-100 select-none"
+      className="relative w-screen h-screen overflow-hidden bg-[#05070C] text-slate-100 select-none"
       data-lang={language}
       data-projection={projectionMode}
       data-active-layers={activeLayers.length > 0 ? activeLayers.join(',') : 'polity_only'}
@@ -434,7 +497,7 @@ export default function App() {
         osmSnapshot={osmSnapshot}
       />
 
-      {/* Top Live Coordinate Readout, /intro Entry, Language Selector & Multi-Layer Command Bar */}
+      {/* Top Live Coordinate Readout, Home Entry, Language Selector & Multi-Layer Command Bar */}
       <GlobalHeaderBar
         language={language}
         onChangeLanguage={setLanguage}
@@ -445,7 +508,7 @@ export default function App() {
         subscribeHoverCoords={subscribeHoverCoords}
         onOpenIntro={() => {
           setIsPlaying(false);
-          navigateTo('/intro');
+          navigateTo('/');
         }}
         onToggleLayer={handleToggleLayer}
         onClearLayers={handleClearLayers}
@@ -564,6 +627,7 @@ export default function App() {
         onChangeSelectedRange={handleChangeSelectedRange}
         onTogglePlay={() => setIsPlaying((p) => !p)}
         onToggleSpeed={() => setPlaybackSpeed((s) => (s === 1 ? 5 : 1))}
+        onJumpToEpoch={handleJumpToEpoch}
       />
     </main>
   );

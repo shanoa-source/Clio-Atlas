@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   CircleDot,
+  Maximize2,
+  Minimize2,
   PanelRightClose,
   PanelRightOpen,
   Send,
@@ -45,6 +47,8 @@ interface RegionOverviewChatSidebarProps {
   onSetDrawToolMode: (mode: RegionDrawToolMode) => void;
   onClearRegion: () => void;
 }
+
+const DRAWER_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 function renderFormattedChatText(text: string): React.ReactNode {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -151,7 +155,6 @@ function buildLayerAwareQuickPrompts(
         ];
   }
 
-  // Default Chinese ('zh')
   const scopePrefix = hasSelection ? '分析该选区在当前时间范围内' : '结合当前时间范围分析';
   if (hasPop && hasNight) {
     return [
@@ -203,6 +206,7 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [chatExpanded, setChatExpanded] = useState(false);
   const [spatialDossier, setSpatialDossier] = useState<SpatialDossierResponse | null>(null);
   const messageEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -232,7 +236,7 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
         }
       })
       .catch(() => {
-        // Ignore aborted or offline dossier fetch; client overview remains authoritative
+        // Ignore aborted or offline dossier fetch
       });
     return () => controller.abort();
   }, [isOpen, language, currentYear, selectedRange, activeLayers, selectedRegion]);
@@ -438,6 +442,19 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
     void sendQuestion(inputText);
   };
 
+  const expandChatAria =
+    language === 'zh'
+      ? chatExpanded
+        ? '恢复分栏视图'
+        : '展开 AI 对话区域'
+      : language === 'de'
+        ? chatExpanded
+          ? 'Geteilte Ansicht wiederherstellen'
+          : 'KI-Chatbereich erweitern'
+        : chatExpanded
+          ? 'Restore split view'
+          : 'Expand AI analyst pane';
+
   return (
     <>
       {/* Collapsed Expand Trigger */}
@@ -445,16 +462,16 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
         {!isOpen && (
           <motion.div
             key="sidebar-collapsed-trigger"
-            initial={{ opacity: 0, x: 12 }}
+            initial={{ opacity: 0, x: 14 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto fixed top-14 right-3 sm:right-4 z-25 flex items-center gap-1.5"
+            exit={{ opacity: 0, x: 14 }}
+            transition={{ duration: 0.18, ease: DRAWER_EASE }}
+            className="pointer-events-auto fixed top-16 right-3 sm:right-4 z-25 flex items-center"
           >
             <button
               type="button"
               onClick={onToggleOpen}
-              className="flex items-center gap-2 h-9 px-3.5 rounded-lg atlas-chassis atlas-reticle text-xs font-medium text-slate-200 hover:text-white hover:border-sky-400/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-2 h-9 px-3.5 rounded-xl atlas-chassis atlas-surface-rim text-xs font-medium text-slate-200 hover:text-white hover:border-sky-400/45 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 atlas-focus"
               aria-label={ui.expandSidebarAria}
             >
               <PanelRightOpen className="w-4 h-4 text-sky-400" />
@@ -464,7 +481,7 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   <span className="text-slate-600" aria-hidden="true">
                     ·
                   </span>
-                  <span className="text-sky-300 max-w-[96px] truncate">
+                  <span className="text-sky-300 max-w-[104px] truncate">
                     {overview.regionTitleZh}
                   </span>
                 </>
@@ -474,21 +491,21 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
         )}
       </AnimatePresence>
 
-      {/* Right Fixed / Collapsible Aerospace Telemetry & AI Analyst Sidebar */}
+      {/* Right Enterprise Spatial Dossier & AI Intelligence Drawer */}
       <AnimatePresence initial={false}>
         {isOpen && (
           <motion.aside
             key="region-overview-chat-sidebar"
-            initial={{ opacity: 0, x: 20 }}
+            initial={{ opacity: 0, x: 24 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 20 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, x: 24 }}
+            transition={{ duration: 0.22, ease: DRAWER_EASE }}
             aria-label={ui.sidebarAria}
-            className="pointer-events-auto fixed top-14 bottom-3 right-3 sm:right-4 z-25 w-[356px] max-w-[calc(100vw-1.5rem)] flex flex-col rounded-xl atlas-chassis atlas-reticle overflow-hidden"
+            className="pointer-events-auto fixed top-16 bottom-3 right-3 sm:right-4 z-25 w-[364px] max-w-[calc(100vw-1.5rem)] flex flex-col rounded-2xl atlas-chassis atlas-surface-rim overflow-hidden"
           >
-            {/* Top Toolbar: Explicit Box / Circle Region Selection Controls + Collapse */}
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.08] shrink-0">
-              <h2 className="text-xs font-semibold text-slate-100 tracking-tight whitespace-nowrap">
+            {/* Top Spatial Selection Toolbar */}
+            <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.08] shrink-0">
+              <h2 className="font-display text-xs font-semibold text-slate-100 tracking-tight whitespace-nowrap">
                 {ui.sidebarHeading}
               </h2>
 
@@ -498,9 +515,9 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   onClick={() => onSetDrawToolMode(drawToolMode === 'box' ? 'none' : 'box')}
                   aria-pressed={drawToolMode === 'box'}
                   aria-label={ui.boxSelectAria}
-                  className={`flex items-center gap-1 h-7 px-2 rounded-md border text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`flex items-center gap-1 h-7 px-2 rounded-lg border text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 atlas-focus ${
                     drawToolMode === 'box'
-                      ? 'bg-sky-400/[0.18] border-sky-400/55 text-sky-200 font-medium'
+                      ? 'bg-sky-400/[0.16] border-sky-400/50 text-sky-100 font-medium'
                       : 'atlas-well text-slate-300 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
@@ -513,9 +530,9 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   onClick={() => onSetDrawToolMode(drawToolMode === 'circle' ? 'none' : 'circle')}
                   aria-pressed={drawToolMode === 'circle'}
                   aria-label={ui.circleSelectAria}
-                  className={`flex items-center gap-1 h-7 px-2 rounded-md border text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`flex items-center gap-1 h-7 px-2 rounded-lg border text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 atlas-focus ${
                     drawToolMode === 'circle'
-                      ? 'bg-sky-400/[0.18] border-sky-400/55 text-sky-200 font-medium'
+                      ? 'bg-sky-400/[0.16] border-sky-400/50 text-sky-100 font-medium'
                       : 'atlas-well text-slate-300 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
@@ -528,7 +545,7 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                     type="button"
                     onClick={onClearRegion}
                     aria-label={ui.clearRegionAria}
-                    className="flex items-center gap-0.5 h-7 px-2 rounded-md atlas-well text-xs text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="flex items-center gap-0.5 h-7 px-2 rounded-lg atlas-well text-xs text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap shrink-0 atlas-focus"
                   >
                     <X className="w-3 h-3" />
                     <span>{ui.clearRegionBtn}</span>
@@ -539,22 +556,24 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   type="button"
                   onClick={onToggleOpen}
                   aria-label={ui.collapseSidebarAria}
-                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0 atlas-focus"
                 >
                   <PanelRightClose className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* UPPER HALF: Selected Region Overview + Layer-Synchronized Events Ledger */}
+            {/* UPPER ZONE: Spatial Dossier & Synchronized Historical Ledger */}
             <section
               aria-label={ui.overviewSectionAria}
-              className="flex-[1.08] min-h-0 flex flex-col border-b border-white/[0.08]"
+              className={`${
+                chatExpanded ? 'flex-[0.38]' : 'flex-[1.08]'
+              } min-h-0 flex flex-col border-b border-white/[0.08] transition-[flex] duration-200 ease-out`}
             >
-              {/* Region Header & Quantitative Telemetry Strip */}
-              <div className="px-3.5 py-2.5 border-b border-white/[0.06] shrink-0">
+              {/* Region Identity & Quantitative KPI Strip */}
+              <div className="px-4 py-3 border-b border-white/[0.06] shrink-0">
                 <div
-                  className="text-sm font-semibold text-white tracking-tight truncate"
+                  className="font-display text-[15px] font-semibold text-white tracking-tight truncate"
                   data-testid="selected-region-title"
                 >
                   {overview.regionTitleZh}
@@ -565,7 +584,7 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                 </div>
 
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-1 min-w-0">
-                  <span className="font-mono tabular-nums text-sky-300 shrink-0">
+                  <span className="font-mono tabular-nums text-[#E2C08D] shrink-0">
                     {overview.timeLabelZh}
                   </span>
                   <span className="text-slate-600 shrink-0" aria-hidden="true">
@@ -577,104 +596,116 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   </span>
                 </div>
 
-                {/* Hairline-Divided Quantitative Telemetry Strip */}
-                <div className="grid grid-cols-4 divide-x divide-white/[0.07] mt-2.5 pt-2.5 border-t border-white/[0.07]">
-                  <div className="pr-2">
-                    <div className="text-[10px] text-slate-500 truncate">
-                      {ui.metricTerritories}
+                {/* Hairline-Divided 4-Column Telemetry Metrics */}
+                {!chatExpanded && (
+                  <>
+                    <div className="grid grid-cols-4 divide-x divide-white/[0.08] mt-3 pt-2.5 border-t border-white/[0.07]">
+                      <div className="pr-2">
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {ui.metricTerritories}
+                        </div>
+                        <div className="text-[13px] font-semibold font-mono tabular-nums text-white mt-0.5">
+                          {overview.metrics.matchedTerritoryNames.length}
+                          {ui.metricTerritoriesUnit && (
+                            <span className="text-[10px] font-normal text-slate-500 ml-0.5">
+                              {ui.metricTerritoriesUnit}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="px-2">
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {ui.metricPeakPop}
+                        </div>
+                        <div className="text-[13px] font-semibold font-mono tabular-nums text-white mt-0.5">
+                          {overview.metrics.peakDensityPerKm2 ?? '—'}
+                          {overview.metrics.peakDensityPerKm2 !== null && (
+                            <span className="text-[10px] font-normal text-slate-500 ml-0.5">
+                              /km²
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="px-2">
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {activeLayers.includes('night_lights') &&
+                          !activeLayers.includes('transport_routes')
+                            ? ui.metricPeakLight
+                            : ui.metricVoyages}
+                        </div>
+                        <div className="text-[13px] font-semibold font-mono tabular-nums text-white mt-0.5">
+                          {activeLayers.includes('night_lights') &&
+                          !activeLayers.includes('transport_routes') ? (
+                            overview.metrics.peakNightLightPct !== null ? (
+                              <>
+                                {overview.metrics.peakNightLightPct}
+                                <span className="text-[10px] font-normal text-slate-500 ml-0.5">
+                                  %
+                                </span>
+                              </>
+                            ) : (
+                              '—'
+                            )
+                          ) : overview.metrics.totalAnnualVoyages > 0 ? (
+                            <>
+                              {overview.metrics.totalAnnualVoyages}
+                              <span className="text-[10px] font-normal text-slate-500 ml-0.5">
+                                {ui.metricVoyagesUnit}
+                              </span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </div>
+                      </div>
+                      <div className="pl-2">
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {ui.metricCasualties}
+                        </div>
+                        <div className="text-[13px] font-semibold font-mono tabular-nums text-white mt-0.5">
+                          {formatCompactCountByLang(overview.metrics.totalEstimatedDeaths, language)}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-xs font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
-                      {overview.metrics.matchedTerritoryNames.length}
-                      {ui.metricTerritoriesUnit && (
-                        <span className="text-[10px] font-normal text-slate-500 ml-0.5">
-                          {ui.metricTerritoriesUnit}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="px-2">
-                    <div className="text-[10px] text-slate-500 truncate">{ui.metricPeakPop}</div>
-                    <div className="text-xs font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
-                      {overview.metrics.peakDensityPerKm2 ?? '—'}
-                      {overview.metrics.peakDensityPerKm2 !== null && (
-                        <span className="text-[10px] font-normal text-slate-500 ml-0.5">/km²</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="px-2">
-                    <div className="text-[10px] text-slate-500 truncate">
-                      {activeLayers.includes('night_lights') &&
-                      !activeLayers.includes('transport_routes')
-                        ? ui.metricPeakLight
-                        : ui.metricVoyages}
-                    </div>
-                    <div className="text-xs font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
-                      {activeLayers.includes('night_lights') &&
-                      !activeLayers.includes('transport_routes') ? (
-                        overview.metrics.peakNightLightPct !== null ? (
-                          <>
-                            {overview.metrics.peakNightLightPct}
-                            <span className="text-[10px] font-normal text-slate-500 ml-0.5">%</span>
-                          </>
-                        ) : (
-                          '—'
-                        )
-                      ) : overview.metrics.totalAnnualVoyages > 0 ? (
-                        <>
-                          {overview.metrics.totalAnnualVoyages}
-                          <span className="text-[10px] font-normal text-slate-500 ml-0.5">
-                            {ui.metricVoyagesUnit}
-                          </span>
-                        </>
-                      ) : (
-                        '—'
-                      )}
-                    </div>
-                  </div>
-                  <div className="pl-2">
-                    <div className="text-[10px] text-slate-500 truncate">{ui.metricCasualties}</div>
-                    <div className="text-xs font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
-                      {formatCompactCountByLang(overview.metrics.totalEstimatedDeaths, language)}
-                    </div>
-                  </div>
-                </div>
 
-                {/* Spatial Sovereignty Share Strip from /api/spatial-dossier */}
-                {spatialDossier && spatialDossier.sovereigntyBreakdown.length > 0 && (
-                  <div
-                    className="mt-2.5 pt-2 border-t border-white/[0.06]"
-                    data-testid="spatial-dossier-strip"
-                  >
-                    <div className="flex h-1.5 w-full overflow-hidden rounded-sm bg-white/[0.06]">
-                      {spatialDossier.sovereigntyBreakdown.slice(0, 4).map((item) => (
-                        <div
-                          key={item.polityId}
-                          style={{
-                            width: `${Math.max(4, item.sharePct)}%`,
-                            backgroundColor: item.representativeColor,
-                          }}
-                          title={`${item.polityName} (${item.sharePct}%)`}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-slate-400 font-mono tabular-nums">
-                      <span className="truncate text-slate-300">
-                        {spatialDossier.sovereigntyBreakdown[0].polityName}{' '}
-                        {spatialDossier.sovereigntyBreakdown[0].sharePct}%
-                      </span>
-                      {spatialDossier.sovereigntyBreakdown.length > 1 && (
-                        <span className="shrink-0 text-slate-500">
-                          +{spatialDossier.sovereigntyBreakdown.length - 1}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                    {/* Spatial Sovereignty Share Bar */}
+                    {spatialDossier && spatialDossier.sovereigntyBreakdown.length > 0 && (
+                      <div
+                        className="mt-2.5 pt-2.5 border-t border-white/[0.06]"
+                        data-testid="spatial-dossier-strip"
+                      >
+                        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                          {spatialDossier.sovereigntyBreakdown.slice(0, 4).map((item) => (
+                            <motion.div
+                              key={item.polityId}
+                              initial={false}
+                              animate={{ width: `${Math.max(4, item.sharePct)}%` }}
+                              transition={{ duration: 0.3, ease: DRAWER_EASE }}
+                              style={{ backgroundColor: item.representativeColor }}
+                              title={`${item.polityName} (${item.sharePct}%)`}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 mt-1.5 text-[10px] text-slate-400 font-mono tabular-nums">
+                          <span className="truncate text-slate-300">
+                            {spatialDossier.sovereigntyBreakdown[0].polityName}{' '}
+                            {spatialDossier.sovereigntyBreakdown[0].sharePct}%
+                          </span>
+                          {spatialDossier.sovereigntyBreakdown.length > 1 && (
+                            <span className="shrink-0 text-slate-500">
+                              +{spatialDossier.sovereigntyBreakdown.length - 1}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
               {/* Scrollable Historical Events & Layer Records Ledger */}
               <div className="flex-1 min-h-0 flex flex-col">
-                <div className="flex items-center justify-between px-3.5 py-1.5 bg-white/[0.02] border-b border-white/[0.05] shrink-0">
+                <div className="flex items-center justify-between px-4 py-1.5 bg-white/[0.02] border-b border-white/[0.06] shrink-0">
                   <span className="text-[11px] font-medium text-slate-300">
                     {ui.eventsTableHeading}
                   </span>
@@ -686,29 +717,29 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   </span>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto atlas-scroll px-3.5 divide-y divide-white/[0.06]">
+                <div className="flex-1 min-h-0 overflow-y-auto atlas-scroll px-4 divide-y divide-white/[0.06]">
                   {overview.events.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-slate-500 leading-relaxed">
+                    <div className="py-7 text-center text-xs text-slate-500 leading-relaxed">
                       {ui.emptyEventsHint}
                     </div>
                   ) : (
                     overview.events.map((ev) => (
                       <div
                         key={ev.id}
-                        className="py-2 -mx-1 px-1 rounded transition-colors hover:bg-white/[0.02]"
+                        className="py-2.5 -mx-1.5 px-1.5 rounded-lg transition-colors duration-150 hover:bg-white/[0.03]"
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <div className="flex items-center gap-1.5 min-w-0 truncate">
-                            <span className="font-mono tabular-nums text-sky-300 truncate">
+                          <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                            <span className="font-mono tabular-nums text-sky-300">
                               {ev.yearLabel}
                             </span>
-                            <span className="text-slate-600 shrink-0" aria-hidden="true">
+                            <span className="text-slate-600" aria-hidden="true">
                               ·
                             </span>
-                            <span className="text-slate-400 truncate">{ev.categoryLabelZh}</span>
+                            <span className="text-slate-400">{ev.categoryLabelZh}</span>
                           </div>
                           {ev.metricLabel && (
-                            <span className="font-mono tabular-nums text-slate-300 shrink-0 whitespace-nowrap">
+                            <span className="font-mono tabular-nums text-[#E2C08D] min-w-0 truncate text-right">
                               {ev.metricLabel}
                             </span>
                           )}
@@ -716,7 +747,7 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                         <div className="text-xs font-medium text-slate-100 mt-0.5 truncate">
                           {ev.titleZh}
                         </div>
-                        <p className="text-[11px] text-slate-400 leading-snug line-clamp-2 mt-0.5">
+                        <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2 mt-0.5">
                           {ev.summaryZh}
                         </p>
                       </div>
@@ -726,11 +757,18 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
               </div>
             </section>
 
-            {/* LOWER HALF: AI Chat Message Stream + Recessed Command Input Bar */}
-            <section aria-label={ui.chatSectionAria} className="flex-1 min-h-0 flex flex-col">
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/[0.06] shrink-0">
+            {/* LOWER ZONE: Streaming Historical AI Analyst */}
+            <section
+              aria-label={ui.chatSectionAria}
+              className={`${
+                chatExpanded ? 'flex-[1.62]' : 'flex-1'
+              } min-h-0 flex flex-col transition-[flex] duration-200 ease-out`}
+            >
+              <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-white/[0.06] shrink-0">
                 <div className="flex items-center gap-1.5 text-[11px] min-w-0">
-                  <span className="font-semibold text-slate-200 shrink-0">{ui.chatHeading}</span>
+                  <span className="font-display font-semibold text-slate-100 shrink-0">
+                    {ui.chatHeading}
+                  </span>
                   <span className="text-slate-600 shrink-0" aria-hidden="true">
                     ·
                   </span>
@@ -743,22 +781,36 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={onOpenAiConfig}
                     aria-label={ui.aiChannelAria}
                     data-testid="ai-config-trigger"
-                    className={`flex items-center gap-1 h-6 px-2 rounded-md border text-[11px] font-mono transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`flex items-center gap-1.5 h-6 px-2 rounded-md border text-[11px] font-mono transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 atlas-focus ${
                       aiConfig.mode === 'custom'
-                        ? 'bg-sky-400/[0.15] border-sky-400/50 text-sky-200'
+                        ? 'bg-sky-400/[0.15] border-sky-400/45 text-sky-200'
                         : 'atlas-well text-slate-300 hover:text-white hover:border-sky-400/40'
                     }`}
                   >
                     <SlidersHorizontal className="w-3 h-3 text-sky-400 shrink-0" />
-                    <span className="max-w-[126px] truncate" data-testid="ai-active-model-label">
+                    <span className="max-w-[116px] truncate" data-testid="ai-active-model-label">
                       {activeChannelBadgeLabel}
                     </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setChatExpanded((prev) => !prev)}
+                    aria-label={expandChatAria}
+                    title={expandChatAria}
+                    className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0 atlas-focus"
+                  >
+                    {chatExpanded ? (
+                      <Minimize2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    )}
                   </button>
 
                   {messages.length > 0 && (
@@ -766,10 +818,9 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                       type="button"
                       onClick={() => setMessages([])}
                       aria-label={ui.clearChatAria}
-                      className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 transition-colors cursor-pointer shrink-0"
+                      className="p-1 rounded-md text-slate-400 hover:text-slate-100 hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0 atlas-focus"
                     >
-                      <Trash2 className="w-3 h-3" />
-                      <span>{ui.clearChatBtn}</span>
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -779,10 +830,10 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                 role="log"
                 aria-label={ui.chatLogAria}
                 aria-live="polite"
-                className="flex-1 min-h-0 overflow-y-auto atlas-scroll px-3.5 py-2.5 space-y-2.5"
+                className="flex-1 min-h-0 overflow-y-auto atlas-scroll px-4 py-3 space-y-3"
               >
                 {messages.length === 0 ? (
-                  <div className="space-y-2 pt-0.5">
+                  <div className="space-y-2.5">
                     <p className="text-xs text-slate-400 leading-relaxed">
                       {overview.hasSelection
                         ? ui.chatEmptyRegionHint(
@@ -792,33 +843,36 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                           )
                         : ui.chatEmptyGlobalHint(overview.timeLabelZh, overlaidFocusLabel)}
                     </p>
-                    <div className="flex flex-col gap-1.5 pt-1">
+                    <div className="flex flex-col gap-1.5 pt-0.5">
                       {quickPrompts.map((prompt) => (
                         <button
                           key={prompt}
                           type="button"
                           onClick={() => void sendQuestion(prompt)}
-                          className="group flex items-center justify-between gap-2 text-left px-2.5 py-1.5 rounded-md atlas-well hover:border-sky-400/45 text-xs text-slate-300 hover:text-white transition-colors cursor-pointer"
+                          className="group flex items-start justify-between gap-2.5 text-left px-3 py-2 rounded-xl atlas-well hover:border-sky-400/40 hover:bg-white/[0.03] text-xs text-slate-300 hover:text-white transition-all duration-150 cursor-pointer atlas-focus"
                         >
-                          <span className="truncate">{prompt}</span>
-                          <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-sky-400 shrink-0 transition-colors" />
+                          <span className="line-clamp-2 leading-[1.4]">{prompt}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 mt-0.5 text-slate-500 group-hover:text-sky-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0 transition-all duration-150" />
                         </button>
                       ))}
                     </div>
                   </div>
                 ) : (
                   messages.map((msg) => (
-                    <div
+                    <motion.div
                       key={msg.id}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.16, ease: DRAWER_EASE }}
                       className={`flex flex-col ${
                         msg.role === 'user' ? 'items-end' : 'items-start'
                       }`}
                     >
                       <div
                         data-testid={msg.role === 'model' ? 'chat-model-reply' : 'chat-user-msg'}
-                        className={`max-w-[92%] rounded-lg px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                        className={`max-w-[94%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                           msg.role === 'user'
-                            ? 'bg-sky-400/[0.16] border border-sky-400/35 text-slate-100'
+                            ? 'bg-sky-400/[0.15] border border-sky-400/35 text-slate-100'
                             : msg.isError
                               ? 'bg-rose-950/45 border border-rose-500/35 text-rose-200'
                               : 'atlas-well text-slate-200'
@@ -832,20 +886,23 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                           {msg.regionLabel}
                         </span>
                       )}
-                    </div>
+                    </motion.div>
                   ))
                 )}
 
                 {isSending && (
-                  <div className="text-xs text-slate-400 py-1 font-mono">{ui.sendingHint}</div>
+                  <div className="flex items-center gap-2 text-xs text-slate-400 py-1 font-mono">
+                    <span className="inline-block w-1.5 h-3.5 bg-sky-400/80 animate-pulse rounded-[1px]" />
+                    <span>{ui.sendingHint}</span>
+                  </div>
                 )}
                 <div ref={messageEndRef} />
               </div>
 
-              {/* Fixed Bottom Recessed Command Input Bar */}
+              {/* Fixed Bottom Command Input Bar */}
               <form
                 onSubmit={handleSubmit}
-                className="flex items-center gap-2 p-2.5 border-t border-white/[0.08] bg-[#04060A]/90 shrink-0"
+                className="flex items-center gap-2 p-3 border-t border-white/[0.08] bg-[#060911]/95 shrink-0"
               >
                 <input
                   type="text"
@@ -858,18 +915,19 @@ export const RegionOverviewChatSidebar: React.FC<RegionOverviewChatSidebarProps>
                   }
                   aria-label={ui.chatInputAria}
                   data-testid="chat-question-input"
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded-md atlas-well text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70"
+                  className="flex-1 min-w-0 h-8 px-3 rounded-lg atlas-well text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70 transition-colors"
                 />
-                <button
+                <motion.button
                   type="submit"
+                  whileTap={{ scale: 0.96 }}
                   disabled={isSending || !inputText.trim()}
                   aria-label={ui.sendAria}
                   data-testid="chat-submit-btn"
-                  className="flex items-center gap-1 h-8 px-3 rounded-md bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold text-slate-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold text-slate-950 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 atlas-focus"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{ui.sendBtn}</span>
-                </button>
+                </motion.button>
               </form>
             </section>
           </motion.aside>

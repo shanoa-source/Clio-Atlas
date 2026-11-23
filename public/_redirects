@@ -1,2 +1,4 @@
-# Cloudflare Pages SPA fallback (non-/api/* client routes resolve to index.html)
+# Cloudflare Pages routes: interactive 3D Atlas SPA shells + pre-rendered static fallback
+/app/* /app/index.html 200
+/atlas/* /atlas/index.html 200
 /* /index.html 200

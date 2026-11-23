@@ -360,10 +360,37 @@ async function startServer(): Promise<void> {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    // Real SSR pre-rendering for /, /privacy, and /terms in dev mode so HTML crawlers and first-paint
+    // requests receive complete pre-rendered markup immediately.
+    app.get(['/', '/intro', '/privacy', '/terms'], async (req, res, next) => {
+      const accept = req.headers.accept || '';
+      if (accept && !accept.includes('text/html') && !accept.includes('*/*')) {
+        return next();
+      }
+      try {
+        const templatePath = path.join(__dirname, 'index.html');
+        const rawTemplate = fs.readFileSync(templatePath, 'utf8');
+        const transformedTemplate = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const ssrModule = (await vite.ssrLoadModule('/src/entry-ssr.tsx')) as {
+          renderFullDocument: (template: string, pathname: string) => string;
+        };
+        const html = ssrModule.renderFullDocument(transformedTemplate, req.path);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(html);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(__dirname, 'dist');
     app.use(express.static(distPath));
+    app.get(['/app', '/app/*', '/atlas', '/atlas/*'], (_req, res) => {
+      const atlasShell = path.join(distPath, 'app', 'index.html');
+      res.sendFile(fs.existsSync(atlasShell) ? atlasShell : path.join(distPath, 'index.html'));
+    });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });

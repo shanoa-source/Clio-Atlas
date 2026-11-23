@@ -5,18 +5,26 @@
   :root {
     font-family: "Plus Jakarta Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
     color-scheme: dark;
-    --atlas-bg: #04060b;
-    --atlas-chassis: rgba(7, 10, 16, 0.96);
-    --atlas-chassis-elevated: rgba(9, 13, 21, 0.98);
-    --atlas-well: #04060a;
-    --atlas-border: rgba(148, 163, 184, 0.14);
+    --atlas-bg: #05070c;
+    --atlas-surface: rgba(11, 15, 24, 0.94);
+    --atlas-surface-elevated: rgba(14, 19, 30, 0.97);
+    --atlas-well: #060911;
+    --atlas-border: rgba(226, 232, 240, 0.09);
+    --atlas-border-hover: rgba(226, 232, 240, 0.16);
     --atlas-border-strong: rgba(56, 189, 248, 0.42);
     --atlas-accent: #38bdf8;
+    --atlas-gold: #e2c08d;
   }
 
   body {
     background-color: var(--atlas-bg);
-    letter-spacing: 0.008em;
+    letter-spacing: 0.01em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .font-display {
+    font-family: "Outfit", "Plus Jakarta Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   }
 
   .font-mono {
@@ -30,61 +38,61 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Aerospace Machined Obsidian Chassis (Zero backdrop-filter over WebGL for peak GPU/CPU frame pacing) */
+  /* Enterprise Observatory Machined Surface (Zero backdrop-filter over WebGL for consistent 60 FPS) */
   .atlas-chassis {
-    background: linear-gradient(180deg, rgba(11, 15, 24, 0.965) 0%, rgba(6, 9, 15, 0.975) 100%);
-    border: 1px solid rgba(148, 163, 184, 0.13);
+    background: linear-gradient(180deg, rgba(13, 18, 29, 0.955) 0%, rgba(8, 12, 20, 0.97) 100%);
+    border: 1px solid var(--atlas-border);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      inset 0 0 0 1px rgba(15, 23, 42, 0.45),
-      0 20px 48px -12px rgba(0, 0, 0, 0.88);
+      inset 0 1px 0 rgba(255, 255, 255, 0.065),
+      0 18px 42px -16px rgba(0, 0, 0, 0.85);
   }
 
   .atlas-popover {
-    background: linear-gradient(180deg, rgba(12, 17, 27, 0.985) 0%, rgba(7, 10, 16, 0.99) 100%);
-    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: linear-gradient(180deg, rgba(16, 22, 35, 0.985) 0%, rgba(9, 13, 22, 0.992) 100%);
+    border: 1px solid rgba(226, 232, 240, 0.13);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.09),
-      0 26px 60px -10px rgba(0, 0, 0, 0.92);
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 28px 64px -12px rgba(0, 0, 0, 0.92);
   }
 
-  /* Recessed Optical Instrument Well */
+  /* Recessed Precision Instrument Well */
   .atlas-well {
-    background-color: #030509;
-    border: 1px solid rgba(148, 163, 184, 0.10);
-    box-shadow:
-      inset 0 1px 4px rgba(0, 0, 0, 0.92),
-      0 1px 0 rgba(255, 255, 255, 0.035);
+    background-color: var(--atlas-well);
+    border: 1px solid rgba(226, 232, 240, 0.08);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
   }
 
-  /* Precision Optical Reticle Corner Fiducials — inside @layer components so Tailwind .fixed / .absolute utilities always take precedence */
+  /* Subtle top specular horizon hairline on primary floating consoles */
+  .atlas-surface-rim {
+    position: relative;
+  }
+
+  .atlas-surface-rim::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset-inline: 16px;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(56, 189, 248, 0.28) 35%,
+      rgba(226, 192, 141, 0.22) 65%,
+      transparent 100%
+    );
+    z-index: 2;
+  }
+
+  /* Backward-compatible alias for map/three overlays */
   .atlas-reticle {
     position: relative;
   }
 
-  .atlas-reticle::before {
-    content: "";
-    pointer-events: none;
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    background:
-      linear-gradient(90deg, rgba(56, 189, 248, 0.48) 0, rgba(56, 189, 248, 0.48) 7px, transparent 7px) top left / 100% 1px no-repeat,
-      linear-gradient(180deg, rgba(56, 189, 248, 0.48) 0, rgba(56, 189, 248, 0.48) 7px, transparent 7px) top left / 1px 100% no-repeat,
-      linear-gradient(270deg, rgba(56, 189, 248, 0.48) 0, rgba(56, 189, 248, 0.48) 7px, transparent 7px) top right / 100% 1px no-repeat,
-      linear-gradient(180deg, rgba(56, 189, 248, 0.48) 0, rgba(56, 189, 248, 0.48) 7px, transparent 7px) top right / 1px 100% no-repeat,
-      linear-gradient(90deg, rgba(56, 189, 248, 0.34) 0, rgba(56, 189, 248, 0.34) 7px, transparent 7px) bottom left / 100% 1px no-repeat,
-      linear-gradient(0deg, rgba(56, 189, 248, 0.34) 0, rgba(56, 189, 248, 0.34) 7px, transparent 7px) bottom left / 1px 100% no-repeat,
-      linear-gradient(270deg, rgba(56, 189, 248, 0.34) 0, rgba(56, 189, 248, 0.34) 7px, transparent 7px) bottom right / 100% 1px no-repeat,
-      linear-gradient(0deg, rgba(56, 189, 248, 0.34) 0, rgba(56, 189, 248, 0.34) 7px, transparent 7px) bottom right / 1px 100% no-repeat;
-    opacity: 0.72;
-    z-index: 2;
-  }
-
-  /* Precision Thin Scrollbars for Data Tables & AI Stream */
+  /* Precision Thin Scrollbars */
   .atlas-scroll {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
+    scrollbar-color: rgba(148, 163, 184, 0.2) transparent;
   }
 
   .atlas-scroll::-webkit-scrollbar {
@@ -102,7 +110,16 @@
   }
 
   .atlas-scroll::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(56, 189, 248, 0.45);
+    background-color: rgba(56, 189, 248, 0.48);
+  }
+
+  /* Subtle accessible focus ring */
+  .atlas-focus {
+    outline: none;
+  }
+
+  .atlas-focus:focus-visible {
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55);
   }
 }
 
@@ -125,11 +142,11 @@
 }
 
 .animate-atlas-orbit {
-  animation: atlasSpinSlow 24s linear infinite;
+  animation: atlasSpinSlow 28s linear infinite;
 }
 
 .animate-atlas-orbit-reverse {
-  animation: atlasSpinReverse 36s linear infinite;
+  animation: atlasSpinReverse 42s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -139,13 +156,13 @@
   }
 }
 
-/* Enterprise dark styling for MapLibre canvas & subtle legal attribution */
+/* Enterprise dark styling for MapLibre canvas & quiet legal attribution */
 .maplibregl-map {
   position: relative;
   width: 100%;
   height: 100%;
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #04060b;
+  background-color: #05070c;
   outline: none;
 }
 
@@ -155,9 +172,9 @@
 
 .maplibregl-ctrl-attrib.maplibregl-compact,
 .maplibregl-ctrl-attrib {
-  background-color: rgba(7, 10, 16, 0.82) !important;
-  color: rgba(148, 163, 184, 0.68) !important;
-  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  background-color: rgba(8, 12, 20, 0.78) !important;
+  color: rgba(148, 163, 184, 0.62) !important;
+  border: 1px solid rgba(226, 232, 240, 0.08) !important;
   border-radius: 6px !important;
   font-size: 10px !important;
   padding: 2px 6px !important;
@@ -165,15 +182,15 @@
 }
 
 .maplibregl-ctrl-attrib a {
-  color: rgba(148, 163, 184, 0.85) !important;
+  color: rgba(148, 163, 184, 0.82) !important;
   text-decoration: none !important;
 }
 
 .maplibregl-ctrl-attrib a:hover {
-  color: #e2e8f0 !important;
+  color: #f1f5f9 !important;
 }
 
 .maplibregl-ctrl-bottom-left {
-  bottom: 6px !important;
-  left: 10px !important;
+  bottom: 8px !important;
+  left: 12px !important;
 }

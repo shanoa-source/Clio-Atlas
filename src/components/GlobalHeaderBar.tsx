@@ -41,10 +41,6 @@ interface GlobalHeaderBarProps {
   onCameraAction: (kind: 'zoom_in' | 'zoom_out' | 'reset_north') => void;
 }
 
-/**
- * Multi-select thematic overlay layers.
- * Geopolitics & Historical Flags remains the permanent baseline and is hidden as a category.
- */
 export const OVERLAY_LAYER_OPTIONS: Array<{
   id: OverlayLayerId;
   label: string;
@@ -100,6 +96,7 @@ function formatCoordPair(
 }
 
 const LiveCoordinateReadout: React.FC<{
+  brandShort: string;
   coordAria: string;
   deepSpaceCoord: string;
   spaceStage: SpaceStage;
@@ -108,14 +105,17 @@ const LiveCoordinateReadout: React.FC<{
   subscribeHoverCoords?: (
     listener: (coords: [number, number] | null) => void,
   ) => () => void;
+  onOpenIntro: () => void;
 }> = React.memo(
   ({
+    brandShort,
     coordAria,
     deepSpaceCoord,
     spaceStage,
     fallbackCoords,
     hoverCoords,
     subscribeHoverCoords,
+    onOpenIntro,
   }) => {
     const [liveCoords, setLiveCoords] = useState<[number, number] | null>(hoverCoords ?? null);
 
@@ -127,21 +127,53 @@ const LiveCoordinateReadout: React.FC<{
     const effectiveCoords = subscribeHoverCoords ? liveCoords : (hoverCoords ?? null);
 
     return (
-      <div
-        aria-label={coordAria}
-        data-testid="coordinate-readout"
-        className="pointer-events-auto flex items-center gap-1.5 h-[38px] px-2.5 sm:px-3 rounded-lg atlas-chassis atlas-reticle shrink-0"
-      >
-        <Crosshair className="w-3.5 h-3.5 text-sky-400/90 shrink-0" aria-hidden="true" />
-        <span className="text-[11px] font-mono tabular-nums text-slate-200 tracking-wide whitespace-nowrap">
-          {spaceStage === 'earth'
-            ? formatCoordPair(effectiveCoords, fallbackCoords)
-            : deepSpaceCoord}
-        </span>
+      <div className="pointer-events-auto flex items-center h-10 px-2.5 sm:px-3.5 rounded-xl atlas-chassis atlas-surface-rim shrink-0 gap-2.5 sm:gap-3">
+        {/* Crisp Observatory Brand Mark */}
+        <button
+          type="button"
+          onClick={onOpenIntro}
+          className="flex items-center gap-2 text-left group cursor-pointer atlas-focus rounded-md py-0.5 whitespace-nowrap shrink-0"
+          aria-label={brandShort}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            className="w-4 h-4 shrink-0 text-sky-400 group-hover:text-[#E2C08D] transition-colors duration-200"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.4" />
+            <ellipse cx="10" cy="10" rx="3.4" ry="8" stroke="currentColor" strokeWidth="1.1" />
+            <line x1="2" y1="10" x2="18" y2="10" stroke="currentColor" strokeWidth="1.1" />
+          </svg>
+          <span className="hidden md:inline font-display text-[13px] font-semibold tracking-tight text-slate-100 group-hover:text-white transition-colors">
+            {brandShort}
+          </span>
+        </button>
+
+        <span
+          className="hidden sm:block h-4 w-px bg-white/[0.1] shrink-0"
+          aria-hidden="true"
+        />
+
+        {/* Pure Live Geodesic Coordinate Readout (Tablet & Desktop) */}
+        <div
+          aria-label={coordAria}
+          data-testid="coordinate-readout"
+          className="hidden sm:flex items-center gap-1.5 shrink-0"
+        >
+          <Crosshair className="w-3.5 h-3.5 text-sky-400/85 shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-mono tabular-nums text-slate-200 tracking-wide whitespace-nowrap">
+            {spaceStage === 'earth'
+              ? formatCoordPair(effectiveCoords, fallbackCoords)
+              : deepSpaceCoord}
+          </span>
+        </div>
       </div>
     );
   },
 );
+
+const POPOVER_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
   language,
@@ -210,35 +242,37 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
 
   return (
     <header className="pointer-events-none fixed top-3 inset-x-3 sm:inset-x-4 z-30 flex items-center justify-between gap-2">
-      {/* Top-Left: Pure Live Geodesic Latitude/Longitude Readout Only */}
+      {/* Top-Left: Brand Lockup & Live Geodesic Coordinate Telemetry */}
       <LiveCoordinateReadout
+        brandShort={ui.brandShort}
         coordAria={ui.coordAria}
         deepSpaceCoord={ui.deepSpaceCoord}
         spaceStage={spaceStage}
         fallbackCoords={fallbackCoords}
         hoverCoords={hoverCoords}
         subscribeHoverCoords={subscribeHoverCoords}
+        onOpenIntro={onOpenIntro}
       />
 
-      {/* Top-Right: Unified Flush-Segmented Aerospace Command Console */}
-      <div className="pointer-events-auto flex items-center h-[38px] px-1 rounded-lg atlas-chassis atlas-reticle shrink-0">
-        {/* Segment 0: Project Overview (/intro) Link */}
+      {/* Top-Right: Unified Enterprise Geospatial Command Console */}
+      <div className="pointer-events-auto flex items-center h-10 px-1 sm:px-1.5 rounded-xl atlas-chassis atlas-surface-rim shrink-0">
+        {/* Segment 0: Official Overview Homepage (/) */}
         <a
-          href="/intro"
+          href="/"
           onClick={(e) => {
             e.preventDefault();
             onOpenIntro();
           }}
           aria-label={ui.introNavAria}
           data-testid="header-intro-link"
-          className="flex items-center h-7 px-2 sm:px-2.5 rounded-md text-xs font-medium text-slate-200 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="flex items-center h-7 px-2 sm:px-2.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer atlas-focus"
         >
           {ui.introNavLabel}
         </a>
 
         <div className="h-4 w-px bg-white/[0.09] mx-0.5 sm:mx-1" aria-hidden="true" />
 
-        {/* Segment 1: Language Selector (Strictly zh / en / de) */}
+        {/* Segment 1: Language Selector (EN / 中文 / DE) */}
         <div ref={langContainerRef} className="relative shrink-0">
           <button
             type="button"
@@ -250,12 +284,16 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
             aria-haspopup="menu"
             aria-label={ui.languageMenuAria}
             data-testid="language-menu-trigger"
-            className="flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-md text-xs font-medium text-slate-200 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className={`flex items-center gap-1 sm:gap-1.5 h-7 px-1.5 sm:px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer atlas-focus ${
+              langMenuOpen
+                ? 'bg-white/[0.08] text-white'
+                : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
+            }`}
           >
-            <Languages className="hidden sm:block w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <Languages className="hidden sm:block w-3.5 h-3.5 text-sky-400/90 shrink-0" />
             <span>{currentLangOption.shortLabel}</span>
             <ChevronDown
-              className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
+              className={`w-3 h-3 text-slate-400 transition-transform duration-200 ${
                 langMenuOpen ? 'rotate-180 text-slate-200' : ''
               }`}
             />
@@ -266,11 +304,11 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
               <motion.div
                 role="menu"
                 aria-label={ui.languageMenuAria}
-                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                initial={{ opacity: 0, y: -6, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute right-0 mt-2 w-36 rounded-lg atlas-popover atlas-reticle p-1.5 z-40 space-y-0.5"
+                exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                transition={{ duration: 0.16, ease: POPOVER_EASE }}
+                className="absolute right-0 mt-2.5 w-40 rounded-xl atlas-popover p-1.5 z-40 space-y-0.5 origin-top-right"
               >
                 {SUPPORTED_LANGUAGES.map((opt) => {
                   const isSelected = opt.code === language;
@@ -285,7 +323,7 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
                         onChangeLanguage(opt.code);
                         setLangMenuOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer atlas-focus ${
                         isSelected
                           ? 'bg-sky-400/[0.14] text-white'
                           : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
@@ -303,7 +341,7 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
 
         <div className="h-4 w-px bg-white/[0.09] mx-0.5 sm:mx-1" aria-hidden="true" />
 
-        {/* Segment 2: Multi-Select Thematic Layer Overlay Matrix */}
+        {/* Segment 2: Thematic Layer Overlay Matrix */}
         <div ref={menuContainerRef} className="relative flex items-center shrink-0">
           <button
             type="button"
@@ -315,21 +353,23 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
             aria-haspopup="menu"
             aria-label={ui.openLayerMenuAria}
             data-testid="layer-menu-trigger"
-            className={`flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+            className={`flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer atlas-focus ${
               activeCount > 0
-                ? 'bg-sky-400/[0.15] text-sky-200'
-                : 'text-slate-200 hover:text-white hover:bg-white/[0.06]'
+                ? 'bg-sky-400/[0.14] text-sky-100 ring-1 ring-inset ring-sky-400/30'
+                : menuOpen
+                  ? 'bg-white/[0.08] text-white'
+                  : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
             }`}
           >
             <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-            <span className="max-w-[96px] sm:max-w-none truncate">{triggerLabel}</span>
+            <span className="max-w-[68px] sm:max-w-[148px] truncate">{triggerLabel}</span>
             {activeCount > 1 && (
-              <span className="text-[11px] font-mono tabular-nums text-sky-300/90">
+              <span className="text-[11px] font-mono tabular-nums text-sky-300">
                 ({activeCount})
               </span>
             )}
             <ChevronDown
-              className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
+              className={`w-3 h-3 text-slate-400 transition-transform duration-200 ${
                 menuOpen ? 'rotate-180 text-slate-200' : ''
               }`}
             />
@@ -343,7 +383,7 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
                 setMenuOpen(false);
               }}
               aria-label={ui.clearAllLayersAria}
-              className="ml-0.5 p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+              className="ml-0.5 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors duration-150 cursor-pointer atlas-focus"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -354,14 +394,14 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
               <motion.div
                 role="menu"
                 aria-label={ui.layerMenuAria}
-                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                initial={{ opacity: 0, y: -6, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute right-0 top-full mt-2 w-76 max-w-[calc(100vw-1.5rem)] rounded-lg atlas-popover atlas-reticle p-2 z-40"
+                exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                transition={{ duration: 0.16, ease: POPOVER_EASE }}
+                className="absolute right-0 lg:right-36 top-full mt-2.5 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl atlas-popover p-2 z-40 origin-top-right"
               >
-                <div className="flex items-center justify-between px-2.5 py-1.5 mb-1 border-b border-white/[0.07] text-[11px] text-slate-400">
-                  <span>{ui.multiSelectHint}</span>
+                <div className="flex items-center justify-between px-2.5 py-2 mb-1 border-b border-white/[0.07] text-[11px]">
+                  <span className="text-slate-400 font-medium">{ui.multiSelectHint}</span>
                   <span className="font-mono tabular-nums text-slate-300">
                     {ui.selectedCount(activeCount, OVERLAY_LAYER_OPTIONS.length)}
                   </span>
@@ -380,7 +420,7 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
                         aria-checked={isChecked}
                         data-testid={`layer-option-${item.id}`}
                         onClick={() => onToggleLayer(item.id)}
-                        className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-md text-left transition-colors cursor-pointer ${
+                        className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left transition-colors duration-150 cursor-pointer atlas-focus ${
                           isChecked
                             ? 'bg-sky-400/[0.12] text-white'
                             : 'text-slate-200 hover:bg-white/[0.05] hover:text-white'
@@ -388,10 +428,10 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
-                            className="w-0.5 h-6 rounded-full shrink-0 transition-opacity"
+                            className="w-1 h-6 rounded-full shrink-0 transition-opacity duration-150"
                             style={{
                               backgroundColor: item.accentHex,
-                              opacity: isChecked ? 1 : 0.4,
+                              opacity: isChecked ? 1 : 0.35,
                             }}
                             aria-hidden="true"
                           />
@@ -406,25 +446,25 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
                         </div>
 
                         <span
-                          className={`w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 transition-colors ${
+                          className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-all duration-150 ${
                             isChecked
                               ? 'bg-sky-400 border-sky-400 text-slate-950'
                               : 'border-white/20 bg-white/[0.03]'
                           }`}
                           aria-hidden="true"
                         >
-                          {isChecked && <Check className="w-3 h-3 stroke-[2.6]" />}
+                          {isChecked && <Check className="w-3 h-3 stroke-[2.75]" />}
                         </span>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="mt-1.5 pt-1.5 border-t border-white/[0.07] flex items-center justify-between gap-2">
+                <div className="mt-2 pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={onSelectTerrestrialLayers}
-                    className="flex-1 px-2.5 py-1.5 rounded-md text-xs text-slate-300 hover:text-white hover:bg-white/[0.06] text-center transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.06] text-center transition-colors duration-150 cursor-pointer whitespace-nowrap atlas-focus"
                   >
                     {ui.selectAllTerrestrial}
                   </button>
@@ -435,7 +475,7 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
                       onClearLayers();
                       setMenuOpen(false);
                     }}
-                    className="flex-1 px-2.5 py-1.5 rounded-md text-xs text-slate-400 hover:text-slate-100 disabled:opacity-35 hover:bg-white/[0.06] text-center transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 disabled:opacity-35 hover:bg-white/[0.06] text-center transition-colors duration-150 cursor-pointer whitespace-nowrap atlas-focus"
                   >
                     {ui.clearLayersBtn}
                   </button>
@@ -447,69 +487,85 @@ export const GlobalHeaderBar: React.FC<GlobalHeaderBarProps> = ({
 
         <div className="h-4 w-px bg-white/[0.09] mx-0.5 sm:mx-1" aria-hidden="true" />
 
-        {/* Segment 3: Recessed 3D Globe / 2D Mercator Projection Switcher */}
+        {/* Segment 3: 3D Globe / 2D Map Segmented Switcher with Shared Spring Glide */}
         <div
           role="group"
           aria-label={ui.projectionGroupAria}
-          className="flex items-center gap-0.5 p-0.5 rounded-md atlas-well"
+          className="relative flex items-center gap-0.5 p-0.5 rounded-lg atlas-well"
         >
           <button
             type="button"
             onClick={() => onSetProjection('3d')}
             aria-pressed={projectionMode === '3d'}
             aria-label={ui.globe3dAria}
-            className={`flex items-center gap-1 h-6 px-1.5 sm:px-2 rounded-[4px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              projectionMode === '3d'
-                ? 'bg-sky-400/[0.18] text-white ring-1 ring-inset ring-sky-400/40'
-                : 'text-slate-400 hover:text-slate-200'
+            className={`relative flex items-center gap-1 h-6 px-1.5 sm:px-2 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer atlas-focus ${
+              projectionMode === '3d' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Globe className="w-3 h-3 text-sky-400 shrink-0" />
-            <span className="hidden sm:inline">{ui.globe3d}</span>
-            <span className="sm:hidden font-mono">3D</span>
+            {projectionMode === '3d' && (
+              <motion.span
+                layoutId="projection-active-bg"
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                className="absolute inset-0 rounded-md bg-sky-400/[0.18] ring-1 ring-inset ring-sky-400/40"
+                aria-hidden="true"
+              />
+            )}
+            <Globe className="relative z-10 w-3 h-3 text-sky-400 shrink-0" />
+            <span className="relative z-10 hidden sm:inline">{ui.globe3d}</span>
+            <span className="relative z-10 sm:hidden font-mono text-[11px]">3D</span>
           </button>
+
           <button
             type="button"
             onClick={() => onSetProjection('2d')}
             aria-pressed={projectionMode === '2d'}
             aria-label={ui.map2dAria}
-            className={`flex items-center gap-1 h-6 px-1.5 sm:px-2 rounded-[4px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              projectionMode === '2d'
-                ? 'bg-sky-400/[0.18] text-white ring-1 ring-inset ring-sky-400/40'
-                : 'text-slate-400 hover:text-slate-200'
+            className={`relative flex items-center gap-1 h-6 px-1.5 sm:px-2 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer atlas-focus ${
+              projectionMode === '2d' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MapIcon className="w-3 h-3 text-sky-400 shrink-0" />
-            <span className="hidden sm:inline">{ui.map2d}</span>
-            <span className="sm:hidden font-mono">2D</span>
+            {projectionMode === '2d' && (
+              <motion.span
+                layoutId="projection-active-bg"
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                className="absolute inset-0 rounded-md bg-sky-400/[0.18] ring-1 ring-inset ring-sky-400/40"
+                aria-hidden="true"
+              />
+            )}
+            <MapIcon className="relative z-10 w-3 h-3 text-sky-400 shrink-0" />
+            <span className="relative z-10 hidden sm:inline">{ui.map2d}</span>
+            <span className="relative z-10 sm:hidden font-mono text-[11px]">2D</span>
           </button>
         </div>
 
-        {/* Segment 4: Optical Camera Controls (Desktop & Tablet) */}
+        {/* Segment 4: Camera Optical Controls (Desktop & Tablet) */}
         <div className="hidden sm:flex items-center">
           <div className="h-4 w-px bg-white/[0.09] mx-1" aria-hidden="true" />
           <div className="flex items-center gap-0.5">
             <button
               type="button"
               onClick={() => onCameraAction('zoom_in')}
-              className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.07] active:scale-95 transition-all duration-150 cursor-pointer atlas-focus"
               aria-label={ui.zoomInAria}
+              title={ui.zoomInAria}
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onCameraAction('zoom_out')}
-              className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.07] active:scale-95 transition-all duration-150 cursor-pointer atlas-focus"
               aria-label={ui.zoomOutAria}
+              title={ui.zoomOutAria}
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onCameraAction('reset_north')}
-              className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.07] active:scale-95 transition-all duration-150 cursor-pointer atlas-focus"
               aria-label={ui.resetNorthAria}
+              title={ui.resetNorthAria}
             >
               <Compass className="w-3.5 h-3.5" />
             </button>

@@ -17,8 +17,27 @@ const TICKS_36 = Array.from({ length: 36 }, (_, i) => i * 10);
 export const AtlasBootOverlay: React.FC<AtlasBootOverlayProps> = ({
   language,
   visible,
+  mapStyleReady = false,
+  parcelsRendered = false,
+  osmSnapshot,
 }) => {
   const ui = UI_TEXT[language];
+
+  const stageLabel = parcelsRendered
+    ? ui.bootStageReady
+    : mapStyleReady
+      ? ui.bootStageDissolve
+      : ui.bootStageEngine;
+
+  const osmRatio =
+    osmSnapshot && osmSnapshot.totalIds > 0
+      ? Math.min(1, osmSnapshot.loadedIds / osmSnapshot.totalIds)
+      : 0;
+  const progressPct = parcelsRendered
+    ? 100
+    : mapStyleReady
+      ? Math.round(52 + osmRatio * 40)
+      : 32;
 
   return (
     <AnimatePresence>
@@ -30,176 +49,186 @@ export const AtlasBootOverlay: React.FC<AtlasBootOverlayProps> = ({
           aria-label={ui.bootAriaLabel}
           data-testid="atlas-boot-overlay"
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.02 }}
-          transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#04060B] select-none overflow-hidden"
+          exit={{ opacity: 0, scale: 1.015 }}
+          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#05070C] select-none overflow-hidden px-6"
         >
-          {/* Subtle Astrometric Meridian Background Field */}
+          {/* Subtle Architectural Meridian Backdrop */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
             style={{
               backgroundImage:
-                'radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.09) 0%, rgba(4, 6, 11, 0) 56%), linear-gradient(rgba(148, 163, 184, 0.026) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.026) 1px, transparent 1px)',
-              backgroundSize: '100% 100%, 64px 64px, 64px 64px',
+                'radial-gradient(circle at 50% 46%, rgba(56, 189, 248, 0.08) 0%, rgba(226, 192, 141, 0.03) 28%, rgba(5, 7, 12, 0) 62%), linear-gradient(rgba(226, 232, 240, 0.022) 1px, transparent 1px), linear-gradient(90deg, rgba(226, 232, 240, 0.022) 1px, transparent 1px)',
+              backgroundSize: '100% 100%, 72px 72px, 72px 72px',
               backgroundPosition: 'center center',
             }}
           />
 
-          {/* Pure 3D Geodesic Earth + Rotating Astrometric Compass Animation */}
-          <div className="relative w-56 h-56 flex items-center justify-center">
-            {/* Outer Rotating Vernier Compass Ring */}
-            <svg
-              viewBox="0 0 220 220"
-              className="absolute inset-0 w-full h-full animate-atlas-orbit"
-              aria-hidden="true"
-            >
-              <circle
-                cx="110"
-                cy="110"
-                r="102"
-                fill="none"
-                stroke="rgba(148, 163, 184, 0.14)"
-                strokeWidth="0.8"
-                strokeDasharray="2 6"
-              />
-              {TICKS_36.map((deg) => {
-                const isCardinal = deg % 90 === 0;
-                const isMajor = deg % 30 === 0;
-                return (
-                  <g key={deg} transform={`rotate(${deg} 110 110)`}>
-                    <line
-                      x1="110"
-                      y1={isCardinal ? 4 : isMajor ? 7 : 9}
-                      x2="110"
-                      y2={isCardinal ? 16 : isMajor ? 14 : 13}
-                      stroke={
-                        isCardinal
-                          ? 'rgba(56, 189, 248, 0.85)'
-                          : isMajor
-                            ? 'rgba(148, 163, 184, 0.42)'
-                            : 'rgba(148, 163, 184, 0.2)'
-                      }
-                      strokeWidth={isCardinal ? '1.4' : '0.8'}
-                    />
-                    {isCardinal && (
-                      <polygon
-                        points="110,19 107.6,23.5 112.4,23.5"
-                        fill="rgba(56, 189, 248, 0.72)"
-                      />
-                    )}
-                  </g>
-                );
-              })}
-            </svg>
-
-            {/* Counter-Rotating Ecliptic Compass Gimbal */}
-            <svg
-              viewBox="0 0 220 220"
-              className="absolute inset-0 w-full h-full animate-atlas-orbit-reverse"
-              aria-hidden="true"
-            >
-              <circle
-                cx="110"
-                cy="110"
-                r="82"
-                fill="none"
-                stroke="rgba(56, 189, 248, 0.28)"
-                strokeWidth="1"
-                strokeDasharray="26 10 5 10"
-              />
-              <circle
-                cx="110"
-                cy="110"
-                r="68"
-                fill="none"
-                stroke="rgba(148, 163, 184, 0.14)"
-                strokeWidth="0.75"
-                strokeDasharray="12 8"
-              />
-              {/* Compass Gimbal Nodes */}
-              <circle cx="110" cy="28" r="2.2" fill="#38BDF8" />
-              <circle cx="110" cy="192" r="1.8" fill="rgba(148, 163, 184, 0.6)" />
-            </svg>
-
-            {/* Geodesic Earth Wire-Sphere & Prime Meridians */}
-            <svg viewBox="0 0 220 220" className="relative w-full h-full" aria-hidden="true">
-              <g>
+          {/* Centered Precision Armillary & Geodesic Sphere */}
+          <div className="relative flex flex-col items-center">
+            <div className="relative w-48 h-48 flex items-center justify-center">
+              {/* Outer Graduated Astrolabe Ring */}
+              <svg
+                viewBox="0 0 220 220"
+                className="absolute inset-0 w-full h-full animate-atlas-orbit"
+                aria-hidden="true"
+              >
                 <circle
                   cx="110"
                   cy="110"
-                  r="50"
-                  fill="rgba(8, 15, 28, 0.76)"
-                  stroke="rgba(56, 189, 248, 0.52)"
-                  strokeWidth="1.15"
+                  r="102"
+                  fill="none"
+                  stroke="rgba(226, 232, 240, 0.1)"
+                  strokeWidth="0.75"
                 />
-                {/* Parallels */}
+                {TICKS_36.map((deg) => {
+                  const isCardinal = deg % 90 === 0;
+                  const isMajor = deg % 30 === 0;
+                  return (
+                    <g key={deg} transform={`rotate(${deg} 110 110)`}>
+                      <line
+                        x1="110"
+                        y1={isCardinal ? 5 : isMajor ? 8 : 10}
+                        x2="110"
+                        y2={isCardinal ? 16 : isMajor ? 14 : 13}
+                        stroke={
+                          isCardinal
+                            ? 'rgba(226, 192, 141, 0.85)'
+                            : isMajor
+                              ? 'rgba(148, 163, 184, 0.4)'
+                              : 'rgba(148, 163, 184, 0.16)'
+                        }
+                        strokeWidth={isCardinal ? '1.3' : '0.75'}
+                      />
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {/* Counter-Rotating Ecliptic Gimbal */}
+              <svg
+                viewBox="0 0 220 220"
+                className="absolute inset-0 w-full h-full animate-atlas-orbit-reverse"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="110"
+                  cy="110"
+                  r="80"
+                  fill="none"
+                  stroke="rgba(56, 189, 248, 0.3)"
+                  strokeWidth="0.9"
+                  strokeDasharray="34 14 6 14"
+                />
+                <circle cx="110" cy="30" r="2.2" fill="#38BDF8" />
+                <circle cx="110" cy="190" r="1.8" fill="#E2C08D" />
+              </svg>
+
+              {/* Inner Geodesic Sphere */}
+              <svg viewBox="0 0 220 220" className="relative w-full h-full" aria-hidden="true">
+                <circle
+                  cx="110"
+                  cy="110"
+                  r="48"
+                  fill="rgba(9, 14, 26, 0.88)"
+                  stroke="rgba(56, 189, 248, 0.45)"
+                  strokeWidth="1"
+                />
                 <ellipse
                   cx="110"
                   cy="110"
-                  rx="50"
-                  ry="17"
+                  rx="48"
+                  ry="16"
                   fill="none"
-                  stroke="rgba(148, 163, 184, 0.25)"
+                  stroke="rgba(226, 232, 240, 0.18)"
+                  strokeWidth="0.75"
+                />
+                <ellipse
+                  cx="110"
+                  cy="110"
+                  rx="48"
+                  ry="34"
+                  fill="none"
+                  stroke="rgba(226, 232, 240, 0.12)"
+                  strokeWidth="0.75"
+                />
+                <ellipse
+                  cx="110"
+                  cy="110"
+                  rx="17"
+                  ry="48"
+                  fill="none"
+                  stroke="rgba(56, 189, 248, 0.28)"
                   strokeWidth="0.8"
                 />
                 <ellipse
                   cx="110"
                   cy="110"
-                  rx="50"
-                  ry="35"
+                  rx="35"
+                  ry="48"
                   fill="none"
-                  stroke="rgba(148, 163, 184, 0.18)"
-                  strokeWidth="0.8"
+                  stroke="rgba(226, 232, 240, 0.14)"
+                  strokeWidth="0.75"
                 />
-                {/* Meridians */}
-                <ellipse
-                  cx="110"
-                  cy="110"
-                  rx="18"
-                  ry="50"
-                  fill="none"
-                  stroke="rgba(56, 189, 248, 0.32)"
-                  strokeWidth="0.85"
-                />
-                <ellipse
-                  cx="110"
-                  cy="110"
-                  rx="37"
-                  ry="50"
-                  fill="none"
-                  stroke="rgba(148, 163, 184, 0.2)"
-                  strokeWidth="0.8"
-                />
-                {/* Prime Compass Crosshair */}
                 <line
-                  x1="54"
+                  x1="56"
                   y1="110"
-                  x2="166"
+                  x2="164"
                   y2="110"
-                  stroke="rgba(56, 189, 248, 0.34)"
-                  strokeWidth="0.8"
+                  stroke="rgba(226, 192, 141, 0.26)"
+                  strokeWidth="0.75"
                 />
                 <line
                   x1="110"
-                  y1="54"
+                  y1="56"
                   x2="110"
-                  y2="166"
-                  stroke="rgba(56, 189, 248, 0.34)"
-                  strokeWidth="0.8"
+                  y2="164"
+                  stroke="rgba(56, 189, 248, 0.26)"
+                  strokeWidth="0.75"
                 />
-                {/* Calibration Target Reticle */}
-                <circle cx="122" cy="92" r="2.6" fill="#38BDF8" />
+                <circle cx="122" cy="94" r="2.5" fill="#38BDF8" />
                 <circle
                   cx="122"
-                  cy="92"
-                  r="6.8"
+                  cy="94"
+                  r="6.5"
                   fill="none"
-                  stroke="rgba(56, 189, 248, 0.58)"
-                  strokeWidth="0.85"
+                  stroke="rgba(56, 189, 248, 0.5)"
+                  strokeWidth="0.8"
                 />
-              </g>
-            </svg>
+              </svg>
+            </div>
+
+            {/* Brand Lockup & Calibrated Progress Hairline */}
+            <div className="mt-7 flex flex-col items-center text-center">
+              <div className="font-display text-lg font-semibold tracking-tight text-white">
+                {ui.brandShort}
+              </div>
+              <p className="mt-1 text-xs text-slate-400 tracking-wide">{ui.bootSubtitle}</p>
+
+              <div className="mt-5 w-56 h-[2px] rounded-full bg-white/[0.08] overflow-hidden">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-sky-400 to-[#E2C08D]"
+                  initial={{ width: '14%' }}
+                  animate={{ width: `${progressPct}%` }}
+                  transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                />
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-2 text-[11px] text-slate-400">
+                <span>{stageLabel}</span>
+                {osmSnapshot && osmSnapshot.totalIds > 0 && (
+                  <>
+                    <span className="text-slate-600" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-300">
+                      {osmSnapshot.loadedIds}/{osmSnapshot.totalIds}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         </motion.div>
       )}
