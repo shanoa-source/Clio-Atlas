@@ -18,8 +18,8 @@ compatibility_flags = ["nodejs_compat"]
 #   `npx wrangler d1 migrations apply clio-atlas-db --remote`
 [[d1_databases]]
 binding = "ATLAS_DB"
-database_name = "clio-atlas-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_name = "d1"
+database_id = "05513785-ef5e-4d91-9ebc-774f0b06a343"
 migrations_dir = "migrations"
 
 # Cloudflare Workers KV bindings (OSM_CACHE_KV for geometry cache; ATLAS_DATA_KV retained as legacy fallback):
