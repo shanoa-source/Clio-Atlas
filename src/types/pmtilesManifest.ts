@@ -70,11 +70,36 @@ export interface TemporalManifestYearInterval {
   unboundedCohortKey: string | null;
 }
 
+export interface EpochSliceDefinition {
+  id: string;
+  fileName: string;
+  labelEn: string;
+  labelZh: string;
+  minYear: number;
+  maxYear: number;
+  center: [number, number, number];
+}
+
+export interface EpochsConfigFile {
+  schemaVersion: '1.0.0';
+  /** Fixed span in years for auto-generated temporal buckets covering years outside configured epochs (default: 500) */
+  autoBucketSpanYears?: number;
+  epochs: EpochSliceDefinition[];
+}
+
 export interface TemporalManifest {
   schemaVersion: '1.0.0';
   generatedAt: string;
   compiler: 'tippecanoe' | 'native-mvt-pmtiles-v3';
   catalogSig: string;
+  /** Sorted IDs of all territories compiled into the PMTiles archives */
+  compiledTerritoryIds?: string[];
+  /** Sorted IDs of all polities compiled into the PMTiles archives */
+  compiledPolityIds?: string[];
+  /** Per-territory render/geometry content digest (`territoryId -> fnv1aHex`) */
+  territoryDigests?: Record<string, string>;
+  /** Per-polity render/style content digest (`polityId -> fnv1aHex`) */
+  polityDigests?: Record<string, string>;
   macroArchive: TemporalManifestArchiveSpec;
   detailEpochs: TemporalManifestEpochSpec[];
   territories: TemporalManifestTerritorySummary[];

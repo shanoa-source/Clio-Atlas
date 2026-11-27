@@ -41,6 +41,8 @@ export interface GeoJsonMultiLineString {
 
 export interface PolityPhase {
   id: string;
+  /** Optional lineage/state group ID shared across sequential regime phases of the same polity (e.g. "classical_athens", "roman_principate") */
+  polityGroupId?: string;
   nameZh: string;
   nameEn: string;
   eraSubtitle: string;
@@ -72,12 +74,18 @@ export interface PolityPhase {
 
 export interface TerritoryRegion {
   id: string;
-  polityId?: string;
+  /** Required foreign key referencing an existing PolityPhase.id */
+  polityId: string;
   nameZh: string;
   nameI18n?: LocalizedStringMap;
   validFrom: number;
   validTo: number;
   tier: TerritoryTier;
+  /**
+   * Optional explicit sovereignty priority (1..100, higher takes precedence) required whenever
+   * two different polities intentionally claim an overlapping OpenStreetMap parcel in the same years.
+   */
+  sovereigntyPriority?: number;
   /**
    * Canonical OpenStreetMap Relation/Way IDs (e.g., "R957707", "R3301815").
    * For AI-generated import records, leave empty `[]` alongside `modernAdminNameEn` + `approxBBox`
@@ -89,12 +97,13 @@ export interface TerritoryRegion {
 
 export interface ResolvedTerritoryFeature {
   id: string;
-  polityId?: string;
+  polityId: string;
   nameZh: string;
   nameI18n?: LocalizedStringMap;
   validFrom: number;
   validTo: number;
   tier: TerritoryTier;
+  sovereigntyPriority?: number;
   geometry: GeoJsonMultiPolygon;
   outerBoundary: GeoJsonMultiLineString;
   approxBBox?: GeoBBox;
@@ -352,8 +361,9 @@ export interface ImportedPolityRecord extends PolityPhase {
 }
 
 export interface ImportedTerritoryRecord extends TerritoryRegion {
-  polityId?: string;
+  polityId: string;
   nameI18n?: LocalizedStringMap;
+  sovereigntyPriority?: number;
   /**
    * Standard English name of the modern corresponding administrative division (e.g., "Attica", "Lazio", "Shaanxi"),
    * used by `scripts/resolve-osm-ids.ts` to query Nominatim / Overpass API and populate real `osmIds`.

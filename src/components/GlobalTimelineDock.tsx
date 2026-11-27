@@ -17,7 +17,11 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { AppLanguage, TimeRangeSelection } from '../types/history';
 import { formatYearByLang, UI_TEXT } from '../i18n/translations';
-import { AtlasDatasetPreset, getAtlasDatasetPresets } from '../shared/atlasDataLayer';
+import {
+  AtlasDatasetPreset,
+  getAtlasDatasetPresets,
+  subscribeAtlasDataLayer,
+} from '../shared/atlasDataLayer';
 import {
   clamp,
   computeTimelineTickStep,
@@ -111,7 +115,12 @@ export const GlobalTimelineDock: React.FC<GlobalTimelineDockProps> = ({
     moved: false,
   });
 
-  const epochPresets = useMemo(() => getAtlasDatasetPresets(), []);
+  const [presetRev, setPresetRev] = useState(0);
+  useEffect(() => {
+    return subscribeAtlasDataLayer(() => setPresetRev((r) => r + 1));
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const epochPresets = useMemo(() => getAtlasDatasetPresets(), [presetRev]);
 
   useEffect(() => {
     if (!epochMenuOpen) return;

@@ -190,6 +190,8 @@ function createEdgeGeminiClient(apiKey: string, baseUrl?: string): GoogleGenAI {
 
 /**
  * `GET /api/overview-config`
+ * Pass `?includeDatasets=0` from the browser to receive only lightweight runtime hot-reload overrides
+ * while static epoch datasets load lazily from `/data/index.json` + `/data/epochs/<epoch_id>.json`.
  */
 export async function handleOverviewConfigRequest(
   request: Request,
@@ -198,6 +200,8 @@ export async function handleOverviewConfigRequest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const lang = normalizeAppLanguage(url.searchParams.get('lang') ?? undefined);
+  const includeDatasetsParam = url.searchParams.get('includeDatasets');
+  const includeDatasets = includeDatasetsParam !== '0' && includeDatasetsParam !== 'false';
   const snapshot = await storage.getSnapshot();
   const detected = storage.getDetectedDatasets
     ? await storage.getDetectedDatasets()
@@ -208,7 +212,7 @@ export async function handleOverviewConfigRequest(
     customEvents,
     bundle,
     detectedDatasetIds: detected.datasetIds,
-    datasetsBundle: detected.mergedBundle,
+    ...(includeDatasets ? { datasetsBundle: detected.mergedBundle } : {}),
   });
 }
 
@@ -239,7 +243,8 @@ export async function handleDataSchemaRequest(
  */
 export async function handleDataValidateRequest(
   request: Request,
-  _env: EdgeEnv = {},
+  env: EdgeEnv = {},
+  storage: AtlasStorageAdapter = createEdgeStorageAdapter(env),
 ): Promise<Response> {
   const url = new URL(request.url);
   const body = await safeParseJsonBody(request);
@@ -250,7 +255,22 @@ export async function handleDataValidateRequest(
   const hasEnvelope = body && typeof body === 'object' && 'payload' in body;
   const target = parseImportTarget(hasEnvelope ? body.target : url.searchParams.get('target'));
   const payload = hasEnvelope ? body.payload : body;
-  const result = validateImportPayload(payload, target);
+  let validationOptions = {};
+  if (target === 'bundle') {
+    if (storage.getValidationReferenceContext) {
+      validationOptions = await storage.getValidationReferenceContext();
+    } else {
+      const snapshot = await storage.getSnapshot();
+      const detected = storage.getDetectedDatasets
+        ? await storage.getDetectedDatasets()
+        : getBackendDetectedDatasetSummary();
+      validationOptions = {
+        existingPolities: [...detected.mergedBundle.polities, ...snapshot.bundle.polities],
+        existingTerritories: [...detected.mergedBundle.territories, ...snapshot.bundle.territories],
+      };
+    }
+  }
+  const result = validateImportPayload(payload, target, validationOptions);
   return jsonResponse(result, result.valid ? 200 : 400);
 }
 
@@ -329,18 +349,71 @@ export async function handleDataExportRequest(
     bbox = { minLon, minLat, maxLon, maxLat };
   }
 
-  const snapshot = await storage.getSnapshot();
   const layerParam = url.searchParams.get('layer');
-  const data = filterSnapshotData(snapshot, {
+  const scopeParam = url.searchParams.get('scope') === 'all' ? 'all' : 'runtime';
+  const exportFilter = {
     collection,
     year: parseOptionalInt(url.searchParams.get('year')),
     startYear: parseOptionalInt(url.searchParams.get('startYear')),
     endYear: parseOptionalInt(url.searchParams.get('endYear')),
     bbox,
     layer: layerParam ? (layerParam as OverlayLayerId) : undefined,
-  });
+    scope: scopeParam as 'runtime' | 'all',
+  };
 
+  if (storage.queryExport) {
+    const data = await storage.queryExport(exportFilter);
+    return jsonResponse(data);
+  }
+
+  const snapshot = await storage.getSnapshot();
+  const data = filterSnapshotData(snapshot, exportFilter);
   return jsonResponse(data);
+}
+
+async function resolveWindowContextFromStorage(
+  storage: AtlasStorageAdapter,
+  params: {
+    currentYear: number;
+    selectedRange: TimeRangeSelection;
+    selectedRegion: MapRegionSelection | null;
+    language: AppLanguage;
+  },
+): Promise<{
+  customSystemPrompt: string;
+  books: BookListItem[];
+  customEvents: import('../types/history').CustomHistoricalEvent[];
+  bundle?: AtlasImportBundle;
+  preFilteredUniverse?: AtlasImportBundle;
+}> {
+  const { currentYear, selectedRange, selectedRegion, language } = params;
+  const startYear = selectedRange ? Math.min(selectedRange[0], selectedRange[1]) : currentYear;
+  const endYear = selectedRange ? Math.max(selectedRange[0], selectedRange[1]) : currentYear;
+
+  if (storage.querySpatiotemporalWindow) {
+    const indexed = await storage.querySpatiotemporalWindow({
+      startYear,
+      endYear,
+      bbox: selectedRegion?.bbox,
+      territoryId: selectedRegion?.kind === 'territory' ? selectedRegion.territoryId : undefined,
+      language,
+    });
+    return {
+      customSystemPrompt: indexed.customSystemPrompt,
+      books: indexed.books,
+      customEvents: indexed.customEvents,
+      preFilteredUniverse: indexed.universe,
+    };
+  }
+
+  const snapshot = await storage.getSnapshot();
+  const resolved = resolveExternalConfigFromSnapshot(snapshot, language);
+  return {
+    customSystemPrompt: resolved.customSystemPrompt,
+    books: resolved.books,
+    customEvents: resolved.customEvents,
+    bundle: resolved.bundle,
+  };
 }
 
 /**
@@ -373,11 +446,13 @@ export async function handleOverviewPreviewRequest(
     ? body.selectedRegion
     : null;
 
-  const snapshot = await storage.getSnapshot();
-  const { customSystemPrompt, books, customEvents, bundle } = resolveExternalConfigFromSnapshot(
-    snapshot,
-    language,
-  );
+  const { customSystemPrompt, books, customEvents, bundle, preFilteredUniverse } =
+    await resolveWindowContextFromStorage(storage, {
+      currentYear,
+      selectedRange,
+      selectedRegion,
+      language,
+    });
 
   const overview = extractRegionOverview({
     currentYear,
@@ -386,6 +461,7 @@ export async function handleOverviewPreviewRequest(
     selectedRegion,
     customEvents,
     importedBundle: bundle,
+    preFilteredUniverse,
     language,
   });
 
@@ -411,13 +487,18 @@ function buildSpatialDossier(params: {
   overview: RegionOverviewData;
   selectedRegion: MapRegionSelection | null;
   bundle?: AtlasImportBundle;
+  preFilteredUniverse?: AtlasImportBundle;
   books: BookListItem[];
   language: AppLanguage;
 }): SpatialDossierResponse {
-  const { overview, selectedRegion, bundle, books, language } = params;
+  const { overview, selectedRegion, bundle, preFilteredUniverse, books, language } = params;
   const [wStart, wEnd] = overview.timeWindow;
-  const allPolities: ImportedPolityRecord[] = getPolityPhases(bundle);
-  const allTerritories: ImportedTerritoryRecord[] = getTerritoryRegions(bundle);
+  const allPolities: ImportedPolityRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.polities
+    : getPolityPhases(bundle);
+  const allTerritories: ImportedTerritoryRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.territories
+    : getTerritoryRegions(bundle);
 
   const polityById = new Map<string, ImportedPolityRecord>();
   for (const p of allPolities) {
@@ -467,6 +548,7 @@ function buildSpatialDossier(params: {
       resolvePolityForTerritory(
         terr,
         windowTerrPolities.length > 0 ? windowTerrPolities : activeWindowPolities,
+        allPolities,
       ) ?? undefined;
     if (!polity && terr.polityId) {
       polity = polityById.get(terr.polityId);
@@ -589,8 +671,13 @@ export async function handleSpatialDossierRequest(
     ? body.selectedRegion
     : null;
 
-  const snapshot = await storage.getSnapshot();
-  const { books, customEvents, bundle } = resolveExternalConfigFromSnapshot(snapshot, language);
+  const { books, customEvents, bundle, preFilteredUniverse } =
+    await resolveWindowContextFromStorage(storage, {
+      currentYear,
+      selectedRange,
+      selectedRegion,
+      language,
+    });
 
   const overview = extractRegionOverview({
     currentYear,
@@ -599,6 +686,7 @@ export async function handleSpatialDossierRequest(
     selectedRegion,
     customEvents,
     importedBundle: bundle,
+    preFilteredUniverse,
     language,
   });
 
@@ -606,6 +694,7 @@ export async function handleSpatialDossierRequest(
     overview,
     selectedRegion,
     bundle,
+    preFilteredUniverse,
     books,
     language,
   });
@@ -794,11 +883,13 @@ export async function handleChatRequest(
       ? mapState.selectedRegion
       : null;
 
-    const snapshot = await storage.getSnapshot();
-    const { customSystemPrompt, books, customEvents, bundle } = resolveExternalConfigFromSnapshot(
-      snapshot,
-      language,
-    );
+    const { customSystemPrompt, books, customEvents, bundle, preFilteredUniverse } =
+      await resolveWindowContextFromStorage(storage, {
+        currentYear,
+        selectedRange,
+        selectedRegion,
+        language,
+      });
 
     const overview = extractRegionOverview({
       currentYear,
@@ -807,6 +898,7 @@ export async function handleChatRequest(
       selectedRegion,
       customEvents,
       importedBundle: bundle,
+      preFilteredUniverse,
       language,
     });
 
@@ -814,6 +906,7 @@ export async function handleChatRequest(
       overview,
       selectedRegion,
       bundle,
+      preFilteredUniverse,
       books,
       language,
     });

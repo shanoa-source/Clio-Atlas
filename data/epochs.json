@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0.0",
+  "autoBucketSpanYears": 500,
+  "epochs": [
+    {
+      "id": "bronze",
+      "fileName": "atlas_detail_bronze_z5_z9.pmtiles",
+      "labelEn": "Aegean Bronze Age (Minoan & Mycenaean)",
+      "labelZh": "爱琴海青铜时代（米诺斯与迈锡尼）",
+      "minYear": -1750,
+      "maxYear": -1000,
+      "center": [24.2, 36.8, 6]
+    },
+    {
+      "id": "classical",
+      "fileName": "atlas_detail_classical_z5_z9.pmtiles",
+      "labelEn": "Classical Greece & Delian League",
+      "labelZh": "古典希腊与提洛同盟",
+      "minYear": -700,
+      "maxYear": -200,
+      "center": [23.8, 37.9, 6]
+    },
+    {
+      "id": "roman",
+      "fileName": "atlas_detail_roman_z5_z9.pmtiles",
+      "labelEn": "Roman Principate & Mare Nostrum",
+      "labelZh": "罗马元首制与地中海帝国",
+      "minYear": -200,
+      "maxYear": 350,
+      "center": [14.5, 41.2, 6]
+    }
+  ]
+}

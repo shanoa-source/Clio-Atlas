@@ -33,11 +33,13 @@ import {
   computeDatasetYearBounds,
   getAtlasDatasetPresets,
   getMortalityCatastrophes,
+  getPolityPhases,
   getSolarSystemBodies,
   getSpaceMissions,
   getTerritoryRegions,
   getTransportRoutes,
 } from '../shared/atlasDataLayer';
+import { readLocalOsmGeometryArchive } from '../server/osmLockStore';
 import { sanitizeInlineFlagSvg } from '../shared/dataValidator';
 import { isPointOnMediterraneanLand } from '../three/earthGeoData';
 import {
@@ -53,15 +55,21 @@ import {
 } from '../map/cartoStyleBuilder';
 import { SpaceMission } from '../types/history';
 
-// Pre-seed OpenStreetMap cache from os.tmpdir() if present for deterministic offline unit tests
+// Pre-seed OpenStreetMap cache from persistent .cache/osm-geometries/ archive (or legacy os.tmpdir()) if present
 const diskCachePath = path.join(
   os.tmpdir(),
   'civilization-atlas-osm-cache',
   'osm-boundaries-v1.json',
 );
-if (fs.existsSync(diskCachePath)) {
+const persistentOsmArchive = readLocalOsmGeometryArchive(process.cwd());
+let hasRealOsmCache = false;
+if (persistentOsmArchive.size > 0) {
+  seedOsmGeometryCache(Object.fromEntries(persistentOsmArchive.entries()));
+  hasRealOsmCache = true;
+} else if (fs.existsSync(diskCachePath)) {
   const cached = JSON.parse(fs.readFileSync(diskCachePath, 'utf8'));
   seedOsmGeometryCache(cached);
+  hasRealOsmCache = true;
 }
 
 test('zero handwritten polygon coordinates exist in unified atlasDataLayer territories; all regions bind canonical OpenStreetMap IDs', () => {
@@ -196,7 +204,7 @@ test('OpenStreetMap geometries normalize cleanly, dissolve internal sub-municipa
   );
   assert.equal(totalExteriorSegments, 6);
 
-  if (fs.existsSync(diskCachePath)) {
+  if (hasRealOsmCache) {
     const active454 = resolveActiveOsmTerritories(-454);
     assert.ok(active454.length >= 10);
     const pureIslandIds = new Set([
@@ -877,9 +885,7 @@ test('lossless spatial-bbox seam dissolution dissolves adjacent municipal edges 
   );
   assert.ok(dissolved.coordinates.length >= 1, 'Exterior perimeter must be preserved');
 
-  if (fs.existsSync(diskCachePath)) {
-    const cached = JSON.parse(fs.readFileSync(diskCachePath, 'utf8'));
-    seedOsmGeometryCache(cached);
+  if (hasRealOsmCache) {
     const t0 = performance.now();
     const resolved = resolveActiveOsmTerritories(-454);
     const elapsedMs = performance.now() - t0;
@@ -1179,6 +1185,30 @@ test('GeopoliticalTransitionController drives snappy 210ms fade-in/fade-out acro
   assert.equal(paintSpecs.casingWidthExpr[0], 'interpolate');
   assert.equal(paintSpecs.innerRibbonWidthExpr[0], 'interpolate');
 
+  // Ensure deterministic offline polygon fixtures when running on a fresh machine without local OSM archive
+  if (!hasRealOsmCache) {
+    const syntheticGeoms: Record<
+      string,
+      { type: 'MultiPolygon'; coordinates: [number, number][][][] }
+    > = {};
+    for (const reg of getTerritoryRegions()) {
+      const box = reg.approxBBox ?? { minLon: 23.0, minLat: 37.0, maxLon: 24.0, maxLat: 38.0 };
+      const ring: [number, number][] = [
+        [box.minLon, box.minLat],
+        [box.maxLon, box.minLat],
+        [box.maxLon, box.maxLat],
+        [box.minLon, box.maxLat],
+        [box.minLon, box.minLat],
+      ];
+      for (const oid of reg.osmIds) {
+        if (!syntheticGeoms[oid]) {
+          syntheticGeoms[oid] = { type: 'MultiPolygon', coordinates: [[ring]] };
+        }
+      }
+    }
+    seedOsmGeometryCache(syntheticGeoms);
+  }
+
   // 3. Demarcated transitions: initial boot -> territorial expansion (-500 -> -499) -> regime change (-499 -> -454) -> demise (-404 -> -403)
   const ctrl = new GeopoliticalTransitionController();
   const boot = ctrl.syncTarget(
@@ -1296,7 +1326,7 @@ test('GeopoliticalTransitionController drives snappy 210ms fade-in/fade-out acro
 });
 
 test('extractInlandNationalBorder & dissolveSamePolityInlandBorders strip 100% of coastal white-fringe strokes while preserving inland national frontiers and dissolving same-polity provincial seams', async () => {
-  if (!fs.existsSync(diskCachePath)) return;
+  if (!hasRealOsmCache) return;
 
   const { buildGeopoliticalTargetSnapshot } = await import('./polityTransitionEngine');
 
@@ -1406,7 +1436,7 @@ test('extractInlandNationalBorder & dissolveSamePolityInlandBorders strip 100% o
 });
 
 test('buildStaticGeopoliticalCatalog & GeopoliticalGpuAnimator eliminate opacity dips and Web Worker reloads across regime changes, rapid scrubbing, and demise', async () => {
-  if (!fs.existsSync(diskCachePath)) return;
+  if (!hasRealOsmCache) return;
 
   const { getPolityPhases } = await import('../shared/atlasDataLayer');
   const { getAllResolvedOsmTerritories } = await import('../services/osmBoundaryService');
@@ -1514,6 +1544,156 @@ test('buildStaticGeopoliticalCatalog & GeopoliticalGpuAnimator eliminate opacity
     demiseSettled.boundaries.every((b) => b.alpha === 0),
     true,
     'All inland borders settle cleanly to 0 after 210ms demise fade-out',
+  );
+});
+
+test('Multi-civilization parallel era isolation resolves polityGroupId continuity without leaking territories across concurrent empires', async () => {
+  const { buildGeopoliticalTargetSnapshot } = await import('./polityTransitionEngine');
+
+  const romanPhase1 = {
+    id: 'roman_augustus_julio_claudian',
+    polityGroupId: 'roman_principate',
+    nameZh: '罗马帝国（元首制初创）',
+    nameEn: 'Roman Empire (Julio-Claudian)',
+    eraSubtitle: 'Pax Romana',
+    startYear: -27,
+    endYear: 68,
+    representativeColor: '#991B1B',
+    borderColor: '#F59E0B',
+    flagLabel: 'SPQR',
+    capitalName: 'Roma',
+    capitalCoords: [12.4964, 41.9028] as [number, number],
+    historicalSummary: 'Julio-Claudian phase.',
+    sourceCitation: 'Tacitus',
+  };
+  const romanPhase2 = {
+    ...romanPhase1,
+    id: 'roman_flavian_trajanic_peak',
+    nameZh: '罗马帝国（图拉真鼎盛）',
+    startYear: 69,
+    endYear: 138,
+    representativeColor: '#B91C1C',
+  };
+  const easternHan = {
+    id: 'pol_eastern_han',
+    polityGroupId: 'han_empire',
+    nameZh: '东汉帝国',
+    nameEn: 'Eastern Han Empire',
+    eraSubtitle: '永元盛世',
+    startYear: 25,
+    endYear: 189,
+    representativeColor: '#B45309',
+    borderColor: '#FCD34D',
+    flagLabel: 'E-HAN',
+    capitalName: 'Luoyang',
+    capitalCoords: [112.454, 34.6197] as [number, number],
+    historicalSummary: 'Eastern Han concurrent with Trajanic Rome.',
+    sourceCitation: 'Hou Hanshu',
+  };
+  const inactiveParthia = {
+    id: 'pol_parthia_old',
+    polityGroupId: 'parthian_empire',
+    nameZh: '安息早期',
+    nameEn: 'Early Parthia',
+    eraSubtitle: 'Early Arsacid',
+    startYear: -247,
+    endYear: 50,
+    representativeColor: '#6D28D9',
+    borderColor: '#C4B5FD',
+    flagLabel: 'PARTH',
+    capitalName: 'Ctesiphon',
+    capitalCoords: [44.58, 33.09] as [number, number],
+    historicalSummary: 'Inactive by 117 CE.',
+    sourceCitation: 'Strabo',
+  };
+
+  const allPolities = [romanPhase1, romanPhase2, easternHan, inactiveParthia];
+  const active117 = [romanPhase2, easternHan];
+
+  const romanCoreTerr = {
+    id: 'terr_roma_core',
+    polityId: 'roman_augustus_julio_claudian',
+    nameZh: '拉丁姆本土',
+    validFrom: -27,
+    validTo: 180,
+    tier: 'metropolis' as const,
+    osmIds: ['R40784'],
+    sovereigntyPriority: 80,
+  };
+  const hanCoreTerr = {
+    id: 'terr_luoyang_core',
+    polityId: 'pol_eastern_han',
+    nameZh: '河南尹',
+    validFrom: 25,
+    validTo: 189,
+    tier: 'metropolis' as const,
+    osmIds: ['R999100'],
+    sovereigntyPriority: 20,
+  };
+  const inactiveParthiaTerr = {
+    id: 'terr_mesopotamia_old',
+    polityId: 'pol_parthia_old',
+    nameZh: '美索不达米亚旧区',
+    validFrom: -247,
+    validTo: 120,
+    tier: 'allied_tribute' as const,
+    osmIds: ['R999200'],
+  };
+
+  // 1. Multi-phase Roman territory tracks Trajanic successor via polityGroupId
+  assert.equal(
+    resolvePolityForTerritory(romanCoreTerr, active117, allPolities)?.id,
+    'roman_flavian_trajanic_peak',
+  );
+  // 2. Concurrent Han territory maps strictly to Eastern Han
+  assert.equal(
+    resolvePolityForTerritory(hanCoreTerr, active117, allPolities)?.id,
+    'pol_eastern_han',
+  );
+  // 3. Inactive empire territory returns null instead of leaking to Rome or Han!
+  assert.equal(
+    resolvePolityForTerritory(inactiveParthiaTerr, active117, allPolities),
+    null,
+  );
+
+  // 4. Snapshot excludes leaked territory and sorts ascending by sovereigntyPriority (higher renders on top)
+  const makeResolved = (t: {
+    id: string;
+    polityId: string;
+    nameZh: string;
+    validFrom: number;
+    validTo: number;
+    tier: 'metropolis' | 'cleruchy' | 'allied_tribute';
+    osmIds: string[];
+    sovereigntyPriority?: number;
+  }) => ({
+    ...t,
+    geometry: {
+      type: 'MultiPolygon' as const,
+      coordinates: [[[[10, 40], [11, 40], [11, 41], [10, 41], [10, 40]] as [number, number][]]],
+    },
+    outerBoundary: { type: 'MultiLineString' as const, coordinates: [] },
+  });
+  const snap = buildGeopoliticalTargetSnapshot(
+    active117,
+    [makeResolved(romanCoreTerr), makeResolved(hanCoreTerr), makeResolved(inactiveParthiaTerr)],
+    allPolities,
+  );
+  assert.deepEqual(
+    snap.demarcatedItems.map((d) => d.id),
+    ['terr_luoyang_core', 'terr_roma_core'],
+    'Inactive polity territory must be dropped and remaining items ordered by ascending sovereigntyPriority',
+  );
+  // Confirm built-in datasets all have explicit polityId after migration
+  assert.equal(
+    getPolityPhases().length,
+    10,
+    'Expected 10 built-in polity phases across auto-discovered datasets',
+  );
+  assert.equal(
+    getTerritoryRegions().every((t) => typeof t.polityId === 'string' && t.polityId.length > 0),
+    true,
+    'Every built-in territory must declare an explicit non-empty polityId',
   );
 });
 

@@ -159,17 +159,34 @@ export function getActivePolityPhase(year: number): PolityPhase | null {
 }
 
 /**
- * Resolves which active polity governs a territory at a given year (matching `polityId` first,
- * then nearest capital coordinate when multiple contemporaneous polities coexist).
+ * Resolves which active polity governs a territory at a given year:
+ * 1. Exact `polityId` match inside `activePolities`.
+ * 2. Same-state lineage match via `polityGroupId` (so a territory spanning sequential phases
+ *    of the same state smoothly tracks its successor phase without leaking to concurrent empires).
+ * 3. Strict isolation: when `territory.polityId` is explicitly specified and neither exact nor
+ *    lineage polity is active, return `null` instead of hijacking an unrelated concurrent polity.
+ * 4. Legacy nearest-capital fallback only when `territory.polityId` is omitted.
  */
 export function resolvePolityForTerritory(
   territory: { polityId?: string; approxBBox?: GeoBBox },
   activePolities: ImportedPolityRecord[],
+  allPolities: ImportedPolityRecord[] = getPolityPhases(),
 ): ImportedPolityRecord | null {
   if (activePolities.length === 0) return null;
   if (territory.polityId) {
     const exact = activePolities.find((p) => p.id === territory.polityId);
     if (exact) return exact;
+
+    const refPolity = allPolities.find((p) => p.id === territory.polityId);
+    if (refPolity?.polityGroupId) {
+      const lineageMatch = activePolities.find(
+        (p) => p.polityGroupId === refPolity.polityGroupId,
+      );
+      if (lineageMatch) return lineageMatch;
+    }
+
+    // Strict multi-civilization guardrail: never assign an explicitly bound territory to an unrelated empire
+    return null;
   }
   if (activePolities.length === 1 || !territory.approxBBox) {
     return activePolities[0];

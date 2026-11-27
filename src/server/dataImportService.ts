@@ -8,6 +8,8 @@ import {
   computeBundleCounts,
   createEmptyAtlasBundle,
   filterSnapshotData,
+  generateDeterministicBookId,
+  generateDeterministicEventId,
   ImportExecutionResult,
   ImportedDataQueryFilter,
   ImportMode,
@@ -15,6 +17,7 @@ import {
   isPlainObject,
   mergeByKey,
   validateImportPayload,
+  ValidateImportOptions,
   ValidationIssue,
   ValidationResult,
 } from '../shared/dataValidator';
@@ -114,6 +117,107 @@ export function loadDiskSnapshot(baseDir: string): AtlasRawStoreSnapshot {
   };
 }
 
+export const DATASET_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+export interface DatasetFileMetadata {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  nameDe: string;
+  defaultYear: number;
+  cameraCenter: [number, number];
+  cameraZoom: number;
+}
+
+export function loadDatasetFileFromDisk(
+  baseDir: string,
+  datasetId: string,
+): { exists: boolean; bundle: AtlasImportBundle; datasetMeta?: Partial<DatasetFileMetadata> } {
+  const dsPath = path.join(baseDir, 'data', 'datasets', `${datasetId}.json`);
+  if (!fs.existsSync(dsPath)) {
+    return { exists: false, bundle: createEmptyAtlasBundle() };
+  }
+  try {
+    const raw = fs.readFileSync(dsPath, 'utf8').trim();
+    if (!raw) return { exists: true, bundle: createEmptyAtlasBundle() };
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return { exists: true, bundle: createEmptyAtlasBundle() };
+    const datasetMeta = isPlainObject(parsed.datasetMeta)
+      ? (parsed.datasetMeta as Partial<DatasetFileMetadata>)
+      : undefined;
+    const candidate = { ...parsed };
+    delete candidate.datasetMeta;
+    const res = validateImportPayload(candidate, 'bundle', {
+      allowMissingPolityId: true,
+      skipForeignKeyCheck: true,
+    });
+    return { exists: true, bundle: res.normalized, datasetMeta };
+  } catch {
+    return { exists: true, bundle: createEmptyAtlasBundle() };
+  }
+}
+
+function buildEffectiveDatasetMeta(
+  datasetId: string,
+  bundle: AtlasImportBundle,
+  existingMeta?: Partial<DatasetFileMetadata>,
+  incomingMeta?: Partial<DatasetFileMetadata>,
+): DatasetFileMetadata {
+  const mergedMeta = { ...(existingMeta ?? {}), ...(incomingMeta ?? {}) };
+  const firstPol = bundle.polities[0];
+  const fallbackNameZh = firstPol?.nameZh || datasetId;
+  const fallbackNameEn = firstPol?.nameEn || datasetId;
+  const fallbackNameDe = firstPol?.nameDe || fallbackNameEn;
+  const fallbackYear = firstPol?.startYear ?? bundle.territories[0]?.validFrom ?? 1;
+  const fallbackCenter: [number, number] =
+    firstPol?.capitalCoords ??
+    (bundle.territories[0]?.approxBBox
+      ? [
+          +(
+            (bundle.territories[0].approxBBox.minLon + bundle.territories[0].approxBBox.maxLon) *
+            0.5
+          ).toFixed(2),
+          +(
+            (bundle.territories[0].approxBBox.minLat + bundle.territories[0].approxBBox.maxLat) *
+            0.5
+          ).toFixed(2),
+        ]
+      : [23.8, 37.6]);
+
+  return {
+    id: datasetId,
+    nameZh:
+      typeof mergedMeta.nameZh === 'string' && mergedMeta.nameZh.trim()
+        ? mergedMeta.nameZh.trim()
+        : fallbackNameZh,
+    nameEn:
+      typeof mergedMeta.nameEn === 'string' && mergedMeta.nameEn.trim()
+        ? mergedMeta.nameEn.trim()
+        : fallbackNameEn,
+    nameDe:
+      typeof mergedMeta.nameDe === 'string' && mergedMeta.nameDe.trim()
+        ? mergedMeta.nameDe.trim()
+        : fallbackNameDe,
+    defaultYear:
+      typeof mergedMeta.defaultYear === 'number' &&
+      Number.isInteger(mergedMeta.defaultYear) &&
+      mergedMeta.defaultYear !== 0
+        ? mergedMeta.defaultYear
+        : fallbackYear,
+    cameraCenter:
+      Array.isArray(mergedMeta.cameraCenter) &&
+      mergedMeta.cameraCenter.length === 2 &&
+      typeof mergedMeta.cameraCenter[0] === 'number' &&
+      typeof mergedMeta.cameraCenter[1] === 'number'
+        ? [mergedMeta.cameraCenter[0], mergedMeta.cameraCenter[1]]
+        : fallbackCenter,
+    cameraZoom:
+      typeof mergedMeta.cameraZoom === 'number' && Number.isFinite(mergedMeta.cameraZoom)
+        ? mergedMeta.cameraZoom
+        : 4.0,
+  };
+}
+
 export function loadBundleFromDisk(baseDir: string): AtlasImportBundle {
   const bundlePath = path.join(baseDir, 'data', 'imports', 'atlas_bundle.json');
   if (!fs.existsSync(bundlePath)) {
@@ -123,7 +227,11 @@ export function loadBundleFromDisk(baseDir: string): AtlasImportBundle {
     const raw = fs.readFileSync(bundlePath, 'utf8').trim();
     if (!raw) return createEmptyAtlasBundle();
     const parsed = JSON.parse(raw);
-    const res = validateImportPayload(parsed, 'bundle');
+    const detected = discoverBackendDatasetsFromDisk(baseDir);
+    const res = validateImportPayload(parsed, 'bundle', {
+      existingPolities: detected.mergedBundle.polities,
+      existingTerritories: detected.mergedBundle.territories,
+    });
     return res.normalized;
   } catch {
     return createEmptyAtlasBundle();
@@ -132,7 +240,8 @@ export function loadBundleFromDisk(baseDir: string): AtlasImportBundle {
 
 /**
  * Validates and imports structured JSON data into `data/imports/atlas_bundle.json`,
- * `data/events/custom_events.json`, `data/booklists/books.json`, or `data/prompts/system_prompt.json`.
+ * `data/datasets/<datasetId>.json`, `data/events/custom_events.json`,
+ * `data/booklists/books.json`, or `data/prompts/system_prompt.json`.
  */
 export function importDataToDisk(params: {
   baseDir: string;
@@ -140,6 +249,8 @@ export function importDataToDisk(params: {
   target?: ImportTarget;
   mode?: ImportMode;
   dryRun?: boolean;
+  datasetId?: string;
+  datasetMeta?: Partial<DatasetFileMetadata>;
 }): ImportExecutionResult {
   const {
     baseDir,
@@ -147,15 +258,164 @@ export function importDataToDisk(params: {
     target = 'bundle',
     mode = 'merge',
     dryRun = false,
+    datasetId,
+    datasetMeta,
   } = params;
 
+  if (datasetId !== undefined) {
+    if (target !== 'bundle') {
+      return {
+        ok: false,
+        dryRun,
+        target,
+        mode,
+        errors: [
+          {
+            path: 'datasetId',
+            message: '--dataset <id> can only be used with target="bundle".',
+          },
+        ],
+        counts: computeBundleCounts(createEmptyAtlasBundle()),
+        persistence: 'node-disk',
+      };
+    }
+    if (!DATASET_ID_RE.test(datasetId)) {
+      return {
+        ok: false,
+        dryRun,
+        target,
+        mode,
+        errors: [
+          {
+            path: 'datasetId',
+            message: `Invalid dataset id "${datasetId}"; expected 1-64 alphanumeric/underscore/hyphen characters.`,
+          },
+        ],
+        counts: computeBundleCounts(createEmptyAtlasBundle()),
+        persistence: 'node-disk',
+      };
+    }
+
+    const currentDs = loadDatasetFileFromDisk(baseDir, datasetId);
+    const otherDatasets = discoverBackendDatasetsFromDisk(baseDir, { excludeDatasetId: datasetId });
+    const liveBundle = loadBundleFromDisk(baseDir);
+
+    const validationOptions: ValidateImportOptions = {
+      existingPolities: mergeByKey(
+        otherDatasets.mergedBundle.polities,
+        mergeByKey(
+          liveBundle.polities,
+          mode === 'merge' ? currentDs.bundle.polities : [],
+          (p) => p.id,
+        ),
+        (p) => p.id,
+      ),
+      existingTerritories: mergeByKey(
+        otherDatasets.mergedBundle.territories,
+        mergeByKey(
+          liveBundle.territories,
+          mode === 'merge' ? currentDs.bundle.territories : [],
+          (t) => t.id,
+        ),
+        (t) => t.id,
+      ),
+    };
+
+    const validation = validateImportPayload(payload, 'bundle', validationOptions);
+    if (!validation.valid) {
+      return {
+        ok: false,
+        dryRun,
+        target,
+        mode,
+        errors: validation.errors,
+        counts: validation.counts,
+        persistence: 'node-disk',
+      };
+    }
+
+    const current = mode === 'merge' ? currentDs.bundle : createEmptyAtlasBundle();
+    const inc = validation.normalized;
+    const mergedBundle: AtlasImportBundle =
+      mode === 'replace'
+        ? inc
+        : {
+            schemaVersion: '1.0.0',
+            polities: mergeByKey(current.polities, inc.polities, (x) => x.id),
+            territories: mergeByKey(current.territories, inc.territories, (x) => x.id),
+            populationNodes: mergeByKey(current.populationNodes, inc.populationNodes, (x) => x.id),
+            nightLightNodes: mergeByKey(current.nightLightNodes, inc.nightLightNodes, (x) => x.id),
+            transportRoutes: mergeByKey(current.transportRoutes, inc.transportRoutes, (x) => x.id),
+            speciesDiscoveries: mergeByKey(
+              current.speciesDiscoveries,
+              inc.speciesDiscoveries,
+              (x) => x.id,
+            ),
+            mortalityCatastrophes: mergeByKey(
+              current.mortalityCatastrophes,
+              inc.mortalityCatastrophes,
+              (x) => x.id,
+            ),
+            spaceMissions: mergeByKey(current.spaceMissions, inc.spaceMissions, (x) => x.id),
+            books: mergeByKey(
+              current.books,
+              inc.books,
+              (b) => b.id || generateDeterministicBookId(b),
+            ),
+            customEvents: mergeByKey(
+              current.customEvents,
+              inc.customEvents,
+              (ev) => ev.id || generateDeterministicEventId(ev),
+            ),
+          };
+
+    const effectiveMeta = buildEffectiveDatasetMeta(
+      datasetId,
+      mergedBundle,
+      currentDs.datasetMeta,
+      datasetMeta,
+    );
+    const writtenRel = `data/datasets/${datasetId}.json`;
+    const filePayload = {
+      schemaVersion: '1.0.0' as const,
+      datasetMeta: effectiveMeta,
+      polities: mergedBundle.polities,
+      territories: mergedBundle.territories,
+      populationNodes: mergedBundle.populationNodes,
+      nightLightNodes: mergedBundle.nightLightNodes,
+      transportRoutes: mergedBundle.transportRoutes,
+      speciesDiscoveries: mergedBundle.speciesDiscoveries,
+      mortalityCatastrophes: mergedBundle.mortalityCatastrophes,
+      spaceMissions: mergedBundle.spaceMissions,
+      books: mergedBundle.books,
+      customEvents: mergedBundle.customEvents,
+    };
+
+    if (!dryRun) {
+      atomicWriteJson(path.join(baseDir, writtenRel), filePayload);
+    }
+
+    return {
+      ok: true,
+      dryRun,
+      target,
+      mode,
+      errors: [],
+      counts: computeBundleCounts(mergedBundle),
+      writtenFile: writtenRel,
+      persistence: 'node-disk',
+    };
+  }
+
   const snapshot = loadDiskSnapshot(baseDir);
+  const existingDatasetsBundle = discoverBackendDatasetsFromDisk(baseDir).mergedBundle;
   const { result, nextSnapshot } = applyImportMutationToSnapshot({
     snapshot,
     payload,
     target,
     mode,
     dryRun,
+    existingDatasetsBundle,
   });
 
   if (!result.ok) {
@@ -237,7 +497,10 @@ export function getDataSchemaCatalog(
  * on the backend filesystem (excluding solar_system.json celestial definitions), so dropping a new
  * dataset file into `data/datasets/` makes it immediately available to the unified frontend.
  */
-export function discoverBackendDatasetsFromDisk(baseDir: string): {
+export function discoverBackendDatasetsFromDisk(
+  baseDir: string,
+  options: { excludeDatasetId?: string } = {},
+): {
   datasetIds: string[];
   mergedBundle: AtlasImportBundle;
 } {
@@ -267,15 +530,26 @@ export function discoverBackendDatasetsFromDisk(baseDir: string): {
         continue;
       }
       const meta = isPlainObject(parsed.datasetMeta) ? parsed.datasetMeta : null;
+      const fileSlug = fileName.replace(/\.json$/i, '');
       const datasetId =
         typeof meta?.id === 'string' && meta.id.trim()
           ? meta.id.trim()
-          : fileName.replace(/\.json$/i, '');
+          : fileSlug;
+
+      if (
+        options.excludeDatasetId &&
+        (datasetId === options.excludeDatasetId || fileSlug === options.excludeDatasetId)
+      ) {
+        continue;
+      }
 
       const candidatePayload = { ...parsed };
       delete candidatePayload.datasetMeta;
 
-      const validated = validateImportPayload(candidatePayload, 'bundle');
+      const validated = validateImportPayload(candidatePayload, 'bundle', {
+        existingPolities: merged.polities,
+        existingTerritories: merged.territories,
+      });
       if (!validated.valid) continue;
       const norm = validated.normalized;
       datasetIds.push(datasetId);
@@ -312,8 +586,16 @@ export function discoverBackendDatasetsFromDisk(baseDir: string): {
         norm.spaceMissions,
         (item) => item.id,
       );
-      merged.books = [...merged.books, ...norm.books];
-      merged.customEvents = [...merged.customEvents, ...norm.customEvents];
+      merged.books = mergeByKey(
+        merged.books,
+        norm.books,
+        (b) => b.id || generateDeterministicBookId(b),
+      );
+      merged.customEvents = mergeByKey(
+        merged.customEvents,
+        norm.customEvents,
+        (ev) => ev.id || generateDeterministicEventId(ev),
+      );
     } catch {
       // Ignore malformed dataset files without crashing server startup
     }

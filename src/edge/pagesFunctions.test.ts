@@ -107,7 +107,15 @@ test('Cloudflare Pages Functions (functions/, src/edge/, src/shared/) contain ze
   const wranglerTomlPath = path.join(rootDir, 'wrangler.toml');
   assert.equal(fs.existsSync(wranglerTomlPath), true);
   const wranglerToml = fs.readFileSync(wranglerTomlPath, 'utf8');
-  assert.equal(/REPLACE_WITH_/i.test(wranglerToml), false, 'wrangler.toml must not contain placeholder KV IDs');
+  assert.equal(/REPLACE_WITH_/i.test(wranglerToml), false, 'wrangler.toml must not contain placeholder IDs');
+  assert.match(
+    wranglerToml,
+    /^\[\[d1_databases\]\]\s*\nbinding\s*=\s*"ATLAS_DB"\s*\ndatabase_name\s*=\s*"clio-atlas-db"/m,
+  );
+  assert.match(
+    wranglerToml,
+    /^\[\[env\.preview\.d1_databases\]\]\s*\nbinding\s*=\s*"ATLAS_DB"\s*\ndatabase_name\s*=\s*"clio-atlas-db"/m,
+  );
   assert.match(
     wranglerToml,
     /^\[\[kv_namespaces\]\]\s*\nbinding\s*=\s*"ATLAS_DATA_KV"\s*\nid\s*=\s*"25cf4a612fea487a94ba54ab0e927229"/m,
@@ -649,9 +657,44 @@ test('OSM post-processing script resolves modernAdminNameEn + approxBBox via Nom
   const preResolvedValidation = validateImportPayload(
     {
       schemaVersion: '1.0.0',
+      polities: [
+        {
+          id: 'pol_attica_ai',
+          nameZh: '古典雅典测试政权',
+          nameEn: 'Classical Athens Test',
+          eraSubtitle: 'Test Era',
+          startYear: -500,
+          endYear: -404,
+          representativeColor: '#2563EB',
+          borderColor: '#93C5FD',
+          flagId: 'imperial_athens',
+          flagLabel: 'ATH',
+          capitalName: 'Athens',
+          capitalCoords: [23.7275, 37.9838],
+          historicalSummary: 'Test polity for OSM resolution.',
+          sourceCitation: 'Test',
+        },
+        {
+          id: 'pol_lazio_ai',
+          nameZh: '罗马拉丁姆测试政权',
+          nameEn: 'Roman Latium Test',
+          eraSubtitle: 'Test Era',
+          startYear: -100,
+          endYear: 200,
+          representativeColor: '#991B1B',
+          borderColor: '#F59E0B',
+          flagId: 'imperial_athens',
+          flagLabel: 'SPQR',
+          capitalName: 'Roma',
+          capitalCoords: [12.4964, 41.9028],
+          historicalSummary: 'Test polity for Overpass OSM fallback.',
+          sourceCitation: 'Test',
+        },
+      ],
       territories: [
         {
           id: 'terr_attica_ai',
+          polityId: 'pol_attica_ai',
           nameZh: '阿提卡行政区',
           validFrom: -500,
           validTo: -404,
@@ -664,6 +707,7 @@ test('OSM post-processing script resolves modernAdminNameEn + approxBBox via Nom
         },
         {
           id: 'terr_lazio_ai',
+          polityId: 'pol_lazio_ai',
           nameZh: '拉丁姆（拉齐奥）行政区',
           validFrom: -100,
           validTo: 200,

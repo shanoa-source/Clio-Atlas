@@ -740,3 +740,234 @@ test('README.md contains trilingual project overview, features, tech stack, Clou
   assert.match(readme, /## Privacy Policy/);
 });
 
+test('Multi-civilization guardrails enforce mandatory territories[].polityId FK, spatiotemporal OSM conflict detection, sovereigntyPriority disambiguation, and stable book/event primary keys', () => {
+  const romePolity = {
+    id: 'pol_rome_test',
+    nameZh: '罗马帝国测试',
+    nameEn: 'Roman Empire Test',
+    eraSubtitle: 'Test',
+    startYear: -27,
+    endYear: 180,
+    representativeColor: '#991B1B',
+    borderColor: '#F59E0B',
+    flagId: 'imperial_athens' as const,
+    flagLabel: 'SPQR',
+    capitalName: 'Roma',
+    capitalCoords: [12.4964, 41.9028] as [number, number],
+    historicalSummary: 'Roman test polity.',
+    sourceCitation: 'Test',
+  };
+  const parthiaPolity = {
+    id: 'pol_parthia_test',
+    nameZh: '安息帝国测试',
+    nameEn: 'Parthian Empire Test',
+    eraSubtitle: 'Test',
+    startYear: -247,
+    endYear: 224,
+    representativeColor: '#6D28D9',
+    borderColor: '#C4B5FD',
+    flagId: 'strategoi_wartime' as const,
+    flagLabel: 'PARTH',
+    capitalName: 'Ctesiphon',
+    capitalCoords: [44.58, 33.09] as [number, number],
+    historicalSummary: 'Parthian test polity.',
+    sourceCitation: 'Test',
+  };
+
+  // 1. Missing territories[].polityId and dangling foreign-key polityId are strictly rejected
+  const missingFk = validateImportPayload(
+    {
+      schemaVersion: '1.0.0',
+      polities: [romePolity],
+      territories: [
+        {
+          id: 'terr_no_polity',
+          nameZh: '无归属测试区',
+          validFrom: -27,
+          validTo: 180,
+          tier: 'metropolis',
+          osmIds: ['R1001'],
+        },
+        {
+          id: 'terr_dangling_fk',
+          polityId: 'pol_nonexistent',
+          nameZh: '悬空外键测试区',
+          validFrom: -27,
+          validTo: 180,
+          tier: 'cleruchy',
+          osmIds: ['R1002'],
+        },
+      ],
+    },
+    'bundle',
+  );
+  assert.equal(missingFk.valid, false);
+  assert.ok(missingFk.errors.some((e) => e.path === 'territories[0].polityId'));
+  assert.ok(
+    missingFk.errors.some(
+      (e) => e.path === 'territories[1].polityId' && /Foreign key violation.*pol_nonexistent/i.test(e.message),
+    ),
+  );
+
+  // 2. Valid cross-dataset FK passes when existingPolities provides the referenced polity
+  const crossDatasetFk = validateImportPayload(
+    {
+      schemaVersion: '1.0.0',
+      territories: [
+        {
+          id: 'terr_syria_rome',
+          polityId: 'pol_rome_test',
+          nameZh: '叙利亚行省',
+          validFrom: 1,
+          validTo: 180,
+          tier: 'allied_tribute',
+          osmIds: ['R2001'],
+        },
+      ],
+    },
+    'bundle',
+    { existingPolities: [romePolity] },
+  );
+  assert.equal(crossDatasetFk.valid, true);
+
+  // 3. Spatiotemporal OSM conflict: two different polities claiming same osmId in overlapping years -> rejected
+  const osmConflict = validateImportPayload(
+    {
+      schemaVersion: '1.0.0',
+      polities: [romePolity, parthiaPolity],
+      territories: [
+        {
+          id: 'terr_armenia_rome',
+          polityId: 'pol_rome_test',
+          nameZh: '罗马亚美尼亚行省',
+          validFrom: 114,
+          validTo: 117,
+          tier: 'allied_tribute',
+          osmIds: ['R364066'],
+        },
+        {
+          id: 'terr_armenia_parthia',
+          polityId: 'pol_parthia_test',
+          nameZh: '安息亚美尼亚附庸',
+          validFrom: 66,
+          validTo: 161,
+          tier: 'allied_tribute',
+          osmIds: ['R364066'],
+        },
+      ],
+    },
+    'bundle',
+  );
+  assert.equal(osmConflict.valid, false);
+  assert.ok(
+    osmConflict.errors.some((e) => /Spatiotemporal OSM conflict.*R364066/i.test(e.message)),
+  );
+
+  // 4. Same osmId in overlapping years WITH distinct sovereigntyPriority -> allowed!
+  const osmResolvedWithPriority = validateImportPayload(
+    {
+      schemaVersion: '1.0.0',
+      polities: [romePolity, parthiaPolity],
+      territories: [
+        {
+          id: 'terr_armenia_rome',
+          polityId: 'pol_rome_test',
+          nameZh: '罗马亚美尼亚行省',
+          validFrom: 114,
+          validTo: 117,
+          tier: 'allied_tribute',
+          osmIds: ['R364066'],
+          sovereigntyPriority: 80,
+        },
+        {
+          id: 'terr_armenia_parthia',
+          polityId: 'pol_parthia_test',
+          nameZh: '安息亚美尼亚附庸',
+          validFrom: 66,
+          validTo: 161,
+          tier: 'allied_tribute',
+          osmIds: ['R364066'],
+          sovereigntyPriority: 30,
+        },
+      ],
+    },
+    'bundle',
+  );
+  assert.equal(osmResolvedWithPriority.valid, true);
+
+  // 5. Same osmId in overlapping years with TIED sovereigntyPriority (50 vs 50) -> rejected!
+  const osmTiedPriority = validateImportPayload(
+    {
+      schemaVersion: '1.0.0',
+      polities: [romePolity, parthiaPolity],
+      territories: [
+        {
+          id: 'terr_armenia_rome',
+          polityId: 'pol_rome_test',
+          nameZh: '罗马亚美尼亚行省',
+          validFrom: 114,
+          validTo: 117,
+          tier: 'allied_tribute',
+          osmIds: ['R364066'],
+          sovereigntyPriority: 50,
+        },
+        {
+          id: 'terr_armenia_parthia',
+          polityId: 'pol_parthia_test',
+          nameZh: '安息亚美尼亚附庸',
+          validFrom: 66,
+          validTo: 161,
+          tier: 'allied_tribute',
+          osmIds: ['R364066'],
+          sovereigntyPriority: 50,
+        },
+      ],
+    },
+    'bundle',
+  );
+  assert.equal(osmTiedPriority.valid, false);
+
+  // 6. Same osmId in NON-overlapping years -> allowed without sovereigntyPriority!
+  const osmNonOverlapping = validateImportPayload(
+    {
+      schemaVersion: '1.0.0',
+      polities: [romePolity, parthiaPolity],
+      territories: [
+        {
+          id: 'terr_mesopotamia_parthia',
+          polityId: 'pol_parthia_test',
+          nameZh: '安息美索不达米亚',
+          validFrom: -141,
+          validTo: 114,
+          tier: 'metropolis',
+          osmIds: ['R304934'],
+        },
+        {
+          id: 'terr_mesopotamia_rome',
+          polityId: 'pol_rome_test',
+          nameZh: '罗马美索不达米亚行省',
+          validFrom: 115,
+          validTo: 117,
+          tier: 'allied_tribute',
+          osmIds: ['R304934'],
+        },
+      ],
+    },
+    'bundle',
+  );
+  assert.equal(osmNonOverlapping.valid, true);
+
+  // 7. books[] and customEvents[] strictly require stable primary key `id`
+  const missingBookEventIds = validateImportPayload(
+    {
+      schemaVersion: '1.0.0',
+      books: [{ title: 'Annals', author: 'Tacitus', year: 116 }],
+      customEvents: [{ nameZh: '帕提亚远征', year: 114 }],
+    },
+    'bundle',
+  );
+  assert.equal(missingBookEventIds.valid, false);
+  assert.ok(missingBookEventIds.errors.some((e) => e.path === 'books[0].id'));
+  assert.ok(missingBookEventIds.errors.some((e) => e.path === 'customEvents[0].id'));
+});
+

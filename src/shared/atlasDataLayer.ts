@@ -1,7 +1,8 @@
-import classicalAthensRaw from '../../data/datasets/classical_athens.json';
-import mycenaeanMinoanBronzeRaw from '../../data/datasets/mycenaean_minoan_bronze.json';
-import romanPrincipateRaw from '../../data/datasets/roman_principate.json';
 import solarSystemRaw from '../../data/datasets/solar_system.json';
+import {
+  DataEpochShardPayload,
+  DataShardIndex,
+} from '../types/dataShards';
 import {
   AtlasImportBundle,
   CelestialBodySpec,
@@ -15,6 +16,7 @@ import {
   ImportedTransportRouteRecord,
   SpaceMission,
 } from '../types/history';
+import { getBuiltinDatasetFiles } from './datasetBootstrap';
 
 export interface AtlasDatasetPreset {
   id: string;
@@ -28,7 +30,7 @@ export interface AtlasDatasetPreset {
   cameraZoom: number;
 }
 
-interface RawDatasetFile extends AtlasImportBundle {
+export interface RawDatasetFile extends AtlasImportBundle {
   datasetMeta?: {
     id: string;
     nameZh: string;
@@ -46,11 +48,69 @@ interface RawSolarSystemFile {
   spaceMissions: SpaceMission[];
 }
 
-const BUILTIN_DATASET_FILES: RawDatasetFile[] = [
-  classicalAthensRaw as unknown as RawDatasetFile,
-  mycenaeanMinoanBronzeRaw as unknown as RawDatasetFile,
-  romanPrincipateRaw as unknown as RawDatasetFile,
-];
+const BUILTIN_DATASET_FILES: RawDatasetFile[] = getBuiltinDatasetFiles();
+
+function fnv1aDigestHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Computes a deterministic geometry/style content digest for a territory record so the frontend
+ * can distinguish compiled PMTiles base territories from hot-reloaded additions or modifications.
+ */
+export function computeTerritoryCompileDigest(t: {
+  id: string;
+  polityId?: string;
+  validFrom: number;
+  validTo: number;
+  tier: string;
+  sovereigntyPriority?: number;
+  osmIds: string[];
+}): string {
+  const canonical = [
+    t.id,
+    t.polityId ?? '',
+    String(t.validFrom),
+    String(t.validTo),
+    t.tier,
+    String(t.sovereigntyPriority ?? 0),
+    t.osmIds.slice().sort().join(','),
+  ].join('|');
+  return fnv1aDigestHex(canonical);
+}
+
+/**
+ * Computes a deterministic render-relevant content digest for a polity phase record.
+ */
+export function computePolityCompileDigest(p: {
+  id: string;
+  polityGroupId?: string;
+  startYear: number;
+  endYear: number;
+  representativeColor: string;
+  borderColor: string;
+  boundaryMode?: string;
+  coreZones?: unknown[];
+  influenceZones?: unknown[];
+}): string {
+  const canonical = [
+    p.id,
+    p.polityGroupId ?? '',
+    String(p.startYear),
+    String(p.endYear),
+    p.representativeColor.toUpperCase(),
+    p.borderColor.toUpperCase(),
+    p.boundaryMode ?? 'demarcated',
+    p.coreZones ? JSON.stringify(p.coreZones) : '',
+    p.influenceZones ? JSON.stringify(p.influenceZones) : '',
+  ].join('|');
+  return fnv1aDigestHex(canonical);
+}
 
 const SOLAR_SYSTEM_FILE = solarSystemRaw as unknown as RawSolarSystemFile;
 
@@ -104,6 +164,8 @@ const BUILTIN_MERGED_BUNDLE: AtlasImportBundle = {
   books: [...BUILTIN_DATASET_FILES.flatMap((d) => (Array.isArray(d.books) ? d.books : []))],
 };
 
+let shardIndexMeta: DataShardIndex | null = null;
+const loadedEpochShards = new Map<string, DataEpochShardPayload>();
 let backendDatasetsBundle: AtlasImportBundle | null = null;
 let runtimeImportedBundle: AtlasImportBundle | null = null;
 const dataLayerListeners = new Set<() => void>();
@@ -130,49 +192,60 @@ function invalidateActiveLayerCache(): void {
 function getCachedActiveLayer(): CachedActiveLayer {
   if (cachedActiveLayer) return cachedActiveLayer;
 
+  const shardList = Array.from(loadedEpochShards.values());
+
   const polities = mergeById<ImportedPolityRecord>(
     BUILTIN_MERGED_BUNDLE.polities,
+    ...shardList.map((s) => s.polities),
     backendDatasetsBundle?.polities,
     runtimeImportedBundle?.polities,
   );
   const territories = mergeById<ImportedTerritoryRecord>(
     BUILTIN_MERGED_BUNDLE.territories,
+    ...shardList.map((s) => s.territories),
     backendDatasetsBundle?.territories,
     runtimeImportedBundle?.territories,
   );
   const populationNodes = mergeById<ImportedPopulationNodeRecord>(
     BUILTIN_MERGED_BUNDLE.populationNodes,
+    ...shardList.map((s) => s.populationNodes),
     backendDatasetsBundle?.populationNodes,
     runtimeImportedBundle?.populationNodes,
   );
   const nightLightNodes = mergeById<ImportedNightLightNodeRecord>(
     BUILTIN_MERGED_BUNDLE.nightLightNodes,
+    ...shardList.map((s) => s.nightLightNodes),
     backendDatasetsBundle?.nightLightNodes,
     runtimeImportedBundle?.nightLightNodes,
   );
   const transportRoutes = mergeById<ImportedTransportRouteRecord>(
     BUILTIN_MERGED_BUNDLE.transportRoutes,
+    ...shardList.map((s) => s.transportRoutes),
     backendDatasetsBundle?.transportRoutes,
     runtimeImportedBundle?.transportRoutes,
   );
   const speciesDiscoveries = mergeById<ImportedSpeciesDiscoveryRecord>(
     BUILTIN_MERGED_BUNDLE.speciesDiscoveries,
+    ...shardList.map((s) => s.speciesDiscoveries),
     backendDatasetsBundle?.speciesDiscoveries,
     runtimeImportedBundle?.speciesDiscoveries,
   );
   const mortalityCatastrophes = mergeById<ImportedMortalityCatastropheRecord>(
     BUILTIN_MERGED_BUNDLE.mortalityCatastrophes,
+    ...shardList.map((s) => s.mortalityCatastrophes),
     backendDatasetsBundle?.mortalityCatastrophes,
     runtimeImportedBundle?.mortalityCatastrophes,
   );
   const spaceMissions = mergeById<SpaceMission>(
     BUILTIN_MERGED_BUNDLE.spaceMissions,
+    ...shardList.map((s) => s.spaceMissions),
     backendDatasetsBundle?.spaceMissions,
     runtimeImportedBundle?.spaceMissions,
   );
   const customEvents: CustomHistoricalEvent[] = [...(BUILTIN_MERGED_BUNDLE.customEvents || [])];
   const seen = new Set(customEvents.map((e) => e.id).filter(Boolean));
   for (const source of [
+    ...shardList.map((s) => s.customEvents),
     backendDatasetsBundle?.customEvents,
     runtimeImportedBundle?.customEvents,
   ]) {
@@ -184,7 +257,7 @@ function getCachedActiveLayer(): CachedActiveLayer {
     }
   }
 
-  const bounds = computeBoundsFromLists(
+  const computedBounds = computeBoundsFromLists(
     polities,
     territories,
     populationNodes,
@@ -195,6 +268,16 @@ function getCachedActiveLayer(): CachedActiveLayer {
     spaceMissions,
     customEvents,
   );
+
+  let bounds = computedBounds;
+  if (shardIndexMeta?.globalBounds) {
+    bounds = bounds
+      ? {
+          minYear: Math.min(bounds.minYear, shardIndexMeta.globalBounds.minYear),
+          maxYear: Math.max(bounds.maxYear, shardIndexMeta.globalBounds.maxYear),
+        }
+      : { ...shardIndexMeta.globalBounds };
+  }
 
   cachedActiveLayer = {
     polities,
@@ -216,6 +299,37 @@ export function subscribeAtlasDataLayer(listener: () => void): () => void {
   return () => {
     dataLayerListeners.delete(listener);
   };
+}
+
+export function setDataShardIndexMetadata(index: DataShardIndex | null): void {
+  shardIndexMeta = index;
+  invalidateActiveLayerCache();
+  dataLayerListeners.forEach((cb) => cb());
+}
+
+export function getDataShardIndexMetadata(): DataShardIndex | null {
+  return shardIndexMeta;
+}
+
+export function mergeLoadedEpochShard(shard: DataEpochShardPayload): void {
+  const prev = loadedEpochShards.get(shard.epochId);
+  if (prev && prev.hash === shard.hash) {
+    return;
+  }
+  loadedEpochShards.set(shard.epochId, shard);
+  invalidateActiveLayerCache();
+  dataLayerListeners.forEach((cb) => cb());
+}
+
+export function getLoadedEpochShardIds(): string[] {
+  return Array.from(loadedEpochShards.keys()).sort((a, b) => a.localeCompare(b));
+}
+
+export function resetLoadedEpochShards(): void {
+  shardIndexMeta = null;
+  loadedEpochShards.clear();
+  invalidateActiveLayerCache();
+  dataLayerListeners.forEach((cb) => cb());
 }
 
 export function setBackendDatasetsBundle(bundle: AtlasImportBundle | null | undefined): void {
@@ -426,7 +540,7 @@ export function computeDatasetYearBounds(
 }
 
 export function getAtlasDatasetPresets(): AtlasDatasetPreset[] {
-  const presets: AtlasDatasetPreset[] = [];
+  const byId = new Map<string, AtlasDatasetPreset>();
   for (const ds of BUILTIN_DATASET_FILES) {
     const meta = ds.datasetMeta;
     if (!meta) continue;
@@ -434,7 +548,7 @@ export function getAtlasDatasetPresets(): AtlasDatasetPreset[] {
       minYear: meta.defaultYear,
       maxYear: meta.defaultYear,
     };
-    presets.push({
+    byId.set(meta.id, {
       id: meta.id,
       nameZh: meta.nameZh,
       nameEn: meta.nameEn,
@@ -446,5 +560,12 @@ export function getAtlasDatasetPresets(): AtlasDatasetPreset[] {
       cameraZoom: meta.cameraZoom,
     });
   }
-  return presets;
+  if (shardIndexMeta?.presets) {
+    for (const preset of shardIndexMeta.presets) {
+      if (!byId.has(preset.id)) {
+        byId.set(preset.id, preset);
+      }
+    }
+  }
+  return Array.from(byId.values());
 }

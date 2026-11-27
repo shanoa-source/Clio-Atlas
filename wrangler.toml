@@ -13,7 +13,16 @@ compatibility_flags = ["nodejs_compat"]
 #   - GEMINI_API_KEY (Required for POST /api/chat)
 #   - CUSTOM_SYSTEM_PROMPT (Optional system prompt override)
 
-# Cloudflare Workers KV bindings (Production + Local Dev):
+# Primary Cloudflare D1 (Edge SQLite) Structured Query & Transactional Hot-Reload Database:
+# Provision once via `npx wrangler d1 create clio-atlas-db` and apply schema via:
+#   `npx wrangler d1 migrations apply clio-atlas-db --remote`
+[[d1_databases]]
+binding = "ATLAS_DB"
+database_name = "clio-atlas-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Cloudflare Workers KV bindings (OSM_CACHE_KV for geometry cache; ATLAS_DATA_KV retained as legacy fallback):
 [[kv_namespaces]]
 binding = "ATLAS_DATA_KV"
 id = "25cf4a612fea487a94ba54ab0e927229"
@@ -22,8 +31,14 @@ id = "25cf4a612fea487a94ba54ab0e927229"
 binding = "OSM_CACHE_KV"
 id = "8db9692e8e754b119604ef1e2d3cdd19"
 
-# Cloudflare Pages Preview branch deployments (kv_namespaces is non-inheritable across environments):
+# Cloudflare Pages Preview branch deployments (d1_databases & kv_namespaces are non-inheritable across environments):
 [env.preview]
+[[env.preview.d1_databases]]
+binding = "ATLAS_DB"
+database_name = "clio-atlas-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
 [[env.preview.kv_namespaces]]
 binding = "ATLAS_DATA_KV"
 id = "25cf4a612fea487a94ba54ab0e927229"

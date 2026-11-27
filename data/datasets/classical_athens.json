@@ -30,7 +30,8 @@
         37.9838
       ],
       "historicalSummary": "克里斯提尼确立十部落民主制后，雅典于公元前 490 年取得马拉松大捷，公元前 483 年启用劳里厄姆新银矿扩建三列桨战船舰队，公元前 480 年在萨拉米斯海战奠定爱琴海制海权。",
-      "sourceCitation": "Herodotus, Histories 5.66–9.114; Seshat / Cliopatria Classical Dataset"
+      "sourceCitation": "Herodotus, Histories 5.66–9.114; Seshat / Cliopatria Classical Dataset",
+      "polityGroupId": "classical_athens"
     },
     {
       "id": "delian_league_delos_treasury",
@@ -49,7 +50,8 @@
         37.9838
       ],
       "historicalSummary": "公元前 478 年阿里斯提德与客蒙主持组建提洛同盟，环爱琴海诸岛、赫勒斯滂海峡与小亚细亚爱奥尼亚城邦入盟纳贡，欧里梅敦战役（约 466 BCE）肃清东地中海波斯舰队。",
-      "sourceCitation": "Thucydides 1.96–100; Athenian Tribute Lists (ATL Vol. I–IV)"
+      "sourceCitation": "Thucydides 1.96–100; Athenian Tribute Lists (ATL Vol. I–IV)",
+      "polityGroupId": "classical_athens"
     },
     {
       "id": "athenian_empire_periclean_peak",
@@ -68,7 +70,8 @@
         37.9838
       ],
       "historicalSummary": "公元前 454 年提洛同盟金库迁至雅典帕特农卫城，辖区划分为爱奥尼亚、赫勒斯滂、色雷斯、卡里亚与诸岛五大贡区，逾两百座城邦纳贡，雅典与比雷埃夫斯长墙竣工。",
-      "sourceCitation": "Thucydides 1.110–117; M. H. Hansen (2006) Inventory of Archaic and Classical Poleis"
+      "sourceCitation": "Thucydides 1.110–117; M. H. Hansen (2006) Inventory of Archaic and Classical Poleis",
+      "polityGroupId": "classical_athens"
     },
     {
       "id": "peloponnesian_war_archidamian_sicilian",
@@ -87,7 +90,8 @@
         37.9838
       ],
       "historicalSummary": "公元前 431 年伯罗奔尼撒战争爆发，雅典依托长墙与海上霸权长期抗衡斯巴达，历经公元前 430 年大瘟疫、前 424 年失守安菲波利斯、前 416 年吞并米洛斯，至前 413 年西西里远征军覆没。",
-      "sourceCitation": "Thucydides 2.1–7.87; Cliopatria Classical Mediterranean Polities"
+      "sourceCitation": "Thucydides 2.1–7.87; Cliopatria Classical Mediterranean Polities",
+      "polityGroupId": "classical_athens"
     },
     {
       "id": "ionian_war_fall_of_athens",
@@ -106,12 +110,14 @@
         37.9838
       ],
       "historicalSummary": "西西里惨败后爱奥尼亚诸城与优卑亚相继离叛，萨摩斯一度成为雅典舰队民主大本营；公元前 405 年羊河之战舰队全毁，黑海粮道断绝，公元前 404 年雅典在饥荒围困下投降，提洛同盟解体。",
-      "sourceCitation": "Thucydides 8.1–109; Xenophon, Hellenica 1.1–2.2.23"
+      "sourceCitation": "Thucydides 8.1–109; Xenophon, Hellenica 1.1–2.2.23",
+      "polityGroupId": "classical_athens"
     }
   ],
   "territories": [
     {
       "id": "attica_salamis_core",
+      "polityId": "athens_polis_persian_wars",
       "nameZh": "阿提卡本土、比雷埃夫斯三军港与萨拉米斯岛",
       "validFrom": -500,
       "validTo": -404,
@@ -138,6 +144,7 @@
     },
     {
       "id": "euboea_cleruchy",
+      "polityId": "athens_polis_persian_wars",
       "nameZh": "优卑亚岛（卡尔基斯、埃雷特里亚与奥雷奥斯屯田区）",
       "validFrom": -500,
       "validTo": -411,
@@ -154,6 +161,7 @@
     },
     {
       "id": "lemnos_imbros_skyros",
+      "polityId": "athens_polis_persian_wars",
       "nameZh": "利姆诺斯、伊姆布罗斯与斯基罗斯北爱琴屯田岛链",
       "validFrom": -499,
       "validTo": -405,
@@ -172,6 +180,7 @@
     },
     {
       "id": "cyclades_delos_archipelago",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "基克拉泽斯群岛与提洛圣岛贡区",
       "validFrom": -478,
       "validTo": -405,
@@ -200,6 +209,7 @@
     },
     {
       "id": "ionia_lesbos_chios_coast",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "莱斯沃斯、希俄斯与小亚细亚爱奥尼亚海岸城邦",
       "validFrom": -478,
       "validTo": -412,
@@ -223,6 +233,7 @@
     },
     {
       "id": "samos_democratic_bastion",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "萨摩斯岛（提洛核心海军盟邦及前 411–405 年舰队大本营）",
       "validFrom": -478,
       "validTo": -405,
@@ -239,6 +250,7 @@
     },
     {
       "id": "chalcidice_thrace_tribute",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "卡尔基季基三指半岛、萨索斯与安菲波利斯（色雷斯贡区）",
       "validFrom": -478,
       "validTo": -424,
@@ -258,6 +270,7 @@
     },
     {
       "id": "hellespont_propontis_bosporus",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "色雷斯切索尼斯、赫勒斯滂与拜占庭海峡贡区",
       "validFrom": -478,
       "validTo": -405,
@@ -278,6 +291,7 @@
     },
     {
       "id": "caria_rhodes_dorian_hexapolis",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "卡里亚哈利卡纳苏斯、科斯岛与罗得岛贡区",
       "validFrom": -468,
       "validTo": -411,
@@ -296,6 +310,7 @@
     },
     {
       "id": "aegina_saronic_control",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "埃伊纳岛（萨罗尼克湾近海屯田屏障）",
       "validFrom": -457,
       "validTo": -404,
@@ -312,6 +327,7 @@
     },
     {
       "id": "boeotia_megara_land_hegemony",
+      "polityId": "delian_league_delos_treasury",
       "nameZh": "维奥蒂亚与麦加拉陆上霸权保护带",
       "validFrom": -457,
       "validTo": -446,
@@ -323,6 +339,7 @@
     },
     {
       "id": "melos_cleruchy",
+      "polityId": "peloponnesian_war_archidamian_sicilian",
       "nameZh": "米洛斯岛（公元前 416 年雅典围城吞并屯田区）",
       "validFrom": -416,
       "validTo": -405,

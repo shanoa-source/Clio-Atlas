@@ -25,7 +25,8 @@ import {
 import {
   getMortalityCatastrophes,
   getPolityPhases,
-  getRuntimeImportedBundle,
+  getTerritoryRegions,
+  subscribeAtlasDataLayer,
 } from '../shared/atlasDataLayer';
 import {
   clamp,
@@ -53,6 +54,7 @@ import {
 } from '../utils/pixelLayers';
 import {
   getAllResolvedOsmTerritories,
+  resolveActiveOsmTerritories,
   useOsmResolvedTerritories,
 } from '../services/osmBoundaryService';
 import {
@@ -72,8 +74,10 @@ import {
   sanitizeCartoDarkMatterStyle,
 } from './cartoStyleBuilder';
 import {
+  computeUncompiledOverlayDelta,
   ensurePmtilesProtocolRegistered,
   getCachedTemporalManifest,
+  IncrementalOverlayDelta,
   loadTemporalManifest,
   prefetchEpochHeadersNearYear,
   registerPmtilesArchiveUrl,
@@ -202,6 +206,14 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     () => getCachedTemporalManifest() !== null,
   );
 
+  const [dataLayerRev, setDataLayerRev] = useState<number>(0);
+
+  useEffect(() => {
+    return subscribeAtlasDataLayer(() => {
+      setDataLayerRev((r) => r + 1);
+    });
+  }, []);
+
   useEffect(() => {
     ensurePmtilesProtocolRegistered();
     let cancelled = false;
@@ -215,13 +227,21 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     };
   }, []);
 
-  const hasRuntimeCustomGeo = Boolean(
-    getRuntimeImportedBundle()?.territories?.length ||
-      getRuntimeImportedBundle()?.polities?.length,
+  // Incremental hot-reload overlay delta:
+  // Compiled records remain 100% on the Two-Tier PMTiles base; only newly added or modified
+  // territories/polities are loaded onto the lightweight GeoJSON overlay without degrading PMTiles.
+  const overlayDelta: IncrementalOverlayDelta = useMemo(
+    () =>
+      computeUncompiledOverlayDelta(
+        temporalManifest,
+        getPolityPhases(),
+        getTerritoryRegions(),
+      ),
+    [temporalManifest, dataLayerRev],
   );
-  const useDynamicGeoJsonFallback =
-    hasRuntimeCustomGeo || (manifestLoadAttempted && temporalManifest === null);
-  const isPmtilesMode = !useDynamicGeoJsonFallback && temporalManifest !== null;
+  const isPmtilesMode = temporalManifest !== null;
+  const useDynamicGeoJsonFallback = manifestLoadAttempted && temporalManifest === null;
+  const hasIncrementalOverlay = isPmtilesMode && overlayDelta.hasUncompiledGeo;
 
   const [flagOverlays, setFlagOverlays] = useState<ProjectedPolityAnchor[]>([]);
   const [speciesBubbles, setSpeciesBubbles] = useState<ProjectedSpeciesBubble[]>([]);
@@ -245,21 +265,22 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     }
     prevPolitiesRef.current = { sig, list: next };
     return next;
-  }, [initialLiveYear]);
+  }, [initialLiveYear, dataLayerRev]);
 
   const { activeTerritories, loadingSnapshot } = useOsmResolvedTerritories(currentYear, {
-    enabled: useDynamicGeoJsonFallback,
+    enabled: useDynamicGeoJsonFallback || hasIncrementalOverlay,
+    filterTerritoryIds: hasIncrementalOverlay ? overlayDelta.deltaTerritoryIds : null,
   });
   const activeTerritoryMeta = useMemo(
     () => getActiveTerritoryRegions(initialLiveYear),
-    [initialLiveYear],
+    [initialLiveYear, dataLayerRev],
   );
   const activeSpecies = useMemo(
     () =>
       hasSpeciesLayer
         ? getActiveSpeciesDiscoveries(initialLiveYear, selectedRange)
         : EMPTY_SPECIES_LIST,
-    [initialLiveYear, selectedRange, hasSpeciesLayer],
+    [initialLiveYear, selectedRange, hasSpeciesLayer, dataLayerRev],
   );
 
   const latestRef = useRef({
@@ -273,7 +294,9 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     activeTerritories,
     activeTerritoryMeta,
     temporalManifest,
+    overlayDelta,
     isPmtilesMode,
+    hasIncrementalOverlay,
     useDynamicGeoJsonFallback,
     loadingSnapshot,
     activeSpecies,
@@ -295,7 +318,9 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     activeTerritories,
     activeTerritoryMeta: getActiveTerritoryRegions(timelineStore.getLiveYear() || currentYear),
     temporalManifest,
+    overlayDelta,
     isPmtilesMode,
+    hasIncrementalOverlay,
     useDynamicGeoJsonFallback,
     loadingSnapshot,
     activeSpecies: activeLayers.includes('species_discovery')
@@ -341,11 +366,14 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     const lastPaintCache = new Map<string, number | string>();
     let lastThemeNight: boolean | null = null;
     const geoGpuAnimator = new GeopoliticalGpuAnimator();
+    const overlayGeoGpuAnimator = new GeopoliticalGpuAnimator();
     let lastUploadedCatalogSig = '__uninit__';
+    let lastOverlayUploadedSig = '__uninit__';
     let mountedMacroManifestSig = '__uninit__';
     let mountedDetailEpochId: string | null = null;
     const lastSentFeatureState = new Map<string, string>();
     let hasRenderedInitialGeo = false;
+    let hasRenderedInitialOverlay = false;
     let lastSelectedRegionSig = '__init__';
     let lastFlagOverlaySig = '';
     let lastHoverCoordSig = '';
@@ -583,10 +611,12 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     }
 
     function getBeforeBorderAnchorId(): string | undefined {
+      if (map.getLayer('polity-inner-ribbon')) return 'polity-inner-ribbon';
       return getBeforeWaterOrSymbolLayerId();
     }
 
     function getBeforePolityAnchorId(): string | undefined {
+      if (map.getLayer('unbounded-influence-glaze')) return 'unbounded-influence-glaze';
       if (map.getLayer('pop-heatmap-layer')) return 'pop-heatmap-layer';
       return getBeforeWaterOrSymbolLayerId();
     }
@@ -835,7 +865,7 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       return rebuilt;
     }
 
-    function setGeoTierVisibility(pmtilesActive: boolean) {
+    function setGeoTierVisibility(pmtilesActive: boolean, geojsonOverlayActive: boolean) {
       const pmtilesLayerIds = [
         'pmtiles-macro-unbounded-influence-glaze',
         'pmtiles-macro-unbounded-core-glaze',
@@ -866,7 +896,30 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
         'polity-stroke',
       ];
       for (const lid of geojsonLayerIds) {
-        setVisIfChanged(lid, !pmtilesActive);
+        setVisIfChanged(lid, geojsonOverlayActive);
+      }
+    }
+
+    function clearGeoJsonOverlaySources(): void {
+      if (lastOverlayUploadedSig === '__uninit__' && lastUploadedCatalogSig === '__uninit__') {
+        return;
+      }
+      lastOverlayUploadedSig = '__uninit__';
+      hasRenderedInitialOverlay = false;
+      (map.getSource('polity-source') as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC);
+      (map.getSource('polity-boundary-source') as maplibregl.GeoJSONSource | undefined)?.setData(
+        EMPTY_FC,
+      );
+      (map.getSource('unbounded-glaze-source') as maplibregl.GeoJSONSource | undefined)?.setData(
+        EMPTY_FC,
+      );
+      (map.getSource('unbounded-field-source') as maplibregl.GeoJSONSource | undefined)?.setData(
+        EMPTY_FC,
+      );
+      for (const k of Array.from(lastSentFeatureState.keys())) {
+        if (k.startsWith('pf:') || k.startsWith('pb:') || k.startsWith('uc:')) {
+          lastSentFeatureState.delete(k);
+        }
       }
     }
 
@@ -896,6 +949,36 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       return true;
     }
 
+    function ensureIncrementalOverlayCatalogUploaded(delta: IncrementalOverlayDelta): boolean {
+      const pSrc = map.getSource('polity-source') as maplibregl.GeoJSONSource | undefined;
+      const bSrc = map.getSource('polity-boundary-source') as maplibregl.GeoJSONSource | undefined;
+      const gSrc = map.getSource('unbounded-glaze-source') as maplibregl.GeoJSONSource | undefined;
+      const fSrc = map.getSource('unbounded-field-source') as maplibregl.GeoJSONSource | undefined;
+      if (!pSrc || !bSrc || !gSrc || !fSrc) return false;
+
+      const deltaIdSet = new Set(delta.deltaTerritoryIds);
+      const resolvedDeltaTerrs = getAllResolvedOsmTerritories(deltaIdSet);
+      const catalog = buildStaticGeopoliticalCatalog(delta.deltaPolities, resolvedDeltaTerrs);
+      const sig = `ov:${catalog.catalogSig}`;
+      if (sig === lastOverlayUploadedSig) {
+        return false;
+      }
+
+      lastOverlayUploadedSig = sig;
+      for (const k of Array.from(lastSentFeatureState.keys())) {
+        if (k.startsWith('pf:') || k.startsWith('pb:') || k.startsWith('uc:')) {
+          lastSentFeatureState.delete(k);
+        }
+      }
+      overlayGeoGpuAnimator.bindCatalog(catalog);
+
+      pSrc.setData(catalog.demarcatedFillFC as any);
+      bSrc.setData(catalog.demarcatedBoundaryFC as any);
+      gSrc.setData(catalog.unboundedGlazeFC as any);
+      fSrc.setData(catalog.unboundedFieldFC as any);
+      return true;
+    }
+
     function safeSetFeatureState(
       target: { source: string; sourceLayer?: string; id: number },
       state: Record<string, unknown>,
@@ -908,13 +991,31 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       }
     }
 
-    function applyGeopoliticalFeatureStates(frame: GeopoliticalGpuFrame) {
+    function applyGeopoliticalFeatureStates(
+      frame: GeopoliticalGpuFrame,
+      targetMode: 'pmtiles' | 'geojson',
+    ) {
       if (!layersReadyRef.current || cancelled) return;
 
-      const pmtilesActive = latestRef.current.isPmtilesMode;
+      const pmtilesActive = targetMode === 'pmtiles';
       const detailSrcId = mountedDetailEpochId
         ? `atlas-detail-${mountedDetailEpochId}-pmtiles`
         : null;
+
+      // In PMTiles hybrid mode, suppress compiled base features whose IDs are superseded by updated hot-reload overlay records
+      const manifest = latestRef.current.temporalManifest;
+      const supersededTerrIds =
+        pmtilesActive && latestRef.current.hasIncrementalOverlay
+          ? new Set(latestRef.current.overlayDelta.supersededTerritoryIds)
+          : null;
+      const supersededBoundaryFids =
+        supersededTerrIds && supersededTerrIds.size > 0 && manifest
+          ? new Set(
+              manifest.boundaryCatalog
+                .filter((b) => supersededTerrIds.has(b.id))
+                .map((b) => b.fid),
+            )
+          : null;
 
       const thermalBlend = Math.max(layerFadeCurrent.pop, layerFadeCurrent.mort);
       const nightBlend = layerFadeCurrent.night;
@@ -930,7 +1031,8 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
 
       for (let i = 0; i < frame.fills.length; i++) {
         const f = frame.fills[i];
-        const fillOpacity = +(f.alpha * demarcatedThemeScale).toFixed(3);
+        const suppressed = Boolean(supersededTerrIds && supersededTerrIds.has(f.territoryId));
+        const fillOpacity = suppressed ? 0 : +(f.alpha * demarcatedThemeScale).toFixed(3);
         const stateSig = `${fillOpacity}:${f.fillColor}`;
         if (pmtilesActive) {
           const macroKey = `mac:pf:${f.fid}`;
@@ -968,9 +1070,11 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
 
       for (let i = 0; i < frame.boundaries.length; i++) {
         const b = frame.boundaries[i];
-        const strokeOpacity = +(baseStrokeOp * b.alpha).toFixed(3);
-        const casingOpacity = +(baseCasingOp * b.alpha).toFixed(3);
-        const ribbonOpacity = +(baseRibbonOp * b.alpha).toFixed(3);
+        const suppressed = Boolean(supersededBoundaryFids && supersededBoundaryFids.has(b.fid));
+        const effAlpha = suppressed ? 0 : b.alpha;
+        const strokeOpacity = +(baseStrokeOp * effAlpha).toFixed(3);
+        const casingOpacity = +(baseCasingOp * effAlpha).toFixed(3);
+        const ribbonOpacity = +(baseRibbonOp * effAlpha).toFixed(3);
         const stateSig = `${strokeOpacity}:${casingOpacity}:${ribbonOpacity}:${b.borderColor}`;
         const statePayload = {
           strokeOpacity,
@@ -1077,9 +1181,16 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       const stepGeoFade = (nowMs: number) => {
         geoFadeRaf = 0;
         if (cancelled || !layersReadyRef.current) return;
-        const frame = geoGpuAnimator.sampleFrame(nowMs);
-        applyGeopoliticalFeatureStates(frame);
-        if (frame.isAnimating) {
+        const pmtilesActive = latestRef.current.isPmtilesMode;
+        const baseFrame = geoGpuAnimator.sampleFrame(nowMs);
+        applyGeopoliticalFeatureStates(baseFrame, pmtilesActive ? 'pmtiles' : 'geojson');
+        let keepAnimating = baseFrame.isAnimating;
+        if (pmtilesActive && latestRef.current.hasIncrementalOverlay) {
+          const ovFrame = overlayGeoGpuAnimator.sampleFrame(nowMs);
+          applyGeopoliticalFeatureStates(ovFrame, 'geojson');
+          if (ovFrame.isAnimating) keepAnimating = true;
+        }
+        if (keepAnimating) {
           geoFadeRaf = requestAnimationFrame(stepGeoFade);
         }
       };
@@ -1138,7 +1249,15 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       }
 
       // Smoothly modulate geopolitical fills & borders via synchronous GPU feature-state
-      applyGeopoliticalFeatureStates(geoGpuAnimator.sampleFrame(performance.now()));
+      const pmtilesActive = latestRef.current.isPmtilesMode;
+      const nowFade = performance.now();
+      applyGeopoliticalFeatureStates(
+        geoGpuAnimator.sampleFrame(nowFade),
+        pmtilesActive ? 'pmtiles' : 'geojson',
+      );
+      if (pmtilesActive && latestRef.current.hasIncrementalOverlay) {
+        applyGeopoliticalFeatureStates(overlayGeoGpuAnimator.sampleFrame(nowFade), 'geojson');
+      }
     }
 
     function cleanupZeroedSources() {
@@ -1299,11 +1418,17 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
 
       // 1. Geopolitical Rendering:
       //    - Primary Path (`isPmtilesMode`): Two-Tier PMTiles (`Z0–Z4` Macro + `Z5–Z9` Epoch Detail)
-      //      driven by O(log K) `temporal_manifest.json` + synchronous `setFeatureState` (zero 3.7MB GeoJSON boot load).
-      //    - Dynamic Delta Fallback (`useDynamicGeoJsonFallback`): Client-side OSM GeoJSON catalog for runtime custom imports.
+      //      driven by O(log K) `temporal_manifest.json` + synchronous `setFeatureState`.
+      //    - Incremental Hot-Reload Overlay (`hasIncrementalOverlay`): Renders ONLY uncompiled or modified
+      //      hot-reloaded territories/polities atop the PMTiles base without degrading PMTiles.
+      //    - Offline Fallback (`useDynamicGeoJsonFallback`): Full client-side OSM GeoJSON when manifest is absent.
       const manifest = latestRef.current.temporalManifest;
       const pmtilesActive = latestRef.current.isPmtilesMode && manifest !== null;
-      setGeoTierVisibility(pmtilesActive);
+      const incrementalOverlayOn = pmtilesActive && latestRef.current.hasIncrementalOverlay;
+      setGeoTierVisibility(
+        pmtilesActive,
+        incrementalOverlayOn || latestRef.current.useDynamicGeoJsonFallback,
+      );
 
       if (pmtilesActive && manifest) {
         const pmtilesRebuilt = ensurePmtilesSourcesMounted(manifest, yr);
@@ -1312,11 +1437,42 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
         const { changed, frame } = geoGpuAnimator.syncYearFromManifest(yr, fadeNow, {
           immediate: isImmediate,
         });
+        let shouldScheduleFade = false;
         if (changed || pmtilesRebuilt) {
-          applyGeopoliticalFeatureStates(frame);
+          applyGeopoliticalFeatureStates(frame, 'pmtiles');
           if (frame.isAnimating) {
-            scheduleGeopoliticalFade();
+            shouldScheduleFade = true;
           }
+        }
+
+        if (incrementalOverlayOn) {
+          const delta = latestRef.current.overlayDelta;
+          const overlayRebuilt = ensureIncrementalOverlayCatalogUploaded(delta);
+          const ovImmediate = !hasRenderedInitialOverlay || overlayRebuilt;
+          hasRenderedInitialOverlay = true;
+          const deltaIdSet = new Set(delta.deltaTerritoryIds);
+          const deltaActivePols = delta.deltaPolities.filter(
+            (p) => yr >= p.startYear && yr <= p.endYear,
+          );
+          const deltaActiveTerrs = resolveActiveOsmTerritories(yr, deltaIdSet);
+          const ovSync = overlayGeoGpuAnimator.syncTarget(
+            deltaActivePols,
+            deltaActiveTerrs,
+            fadeNow,
+            { immediate: ovImmediate },
+          );
+          if (ovSync.changed || overlayRebuilt) {
+            applyGeopoliticalFeatureStates(ovSync.frame, 'geojson');
+            if (ovSync.frame.isAnimating) {
+              shouldScheduleFade = true;
+            }
+          }
+        } else {
+          clearGeoJsonOverlaySources();
+        }
+
+        if (shouldScheduleFade) {
+          scheduleGeopoliticalFade();
         }
 
         if (!initialParcelsNotifiedRef.current) {
@@ -1362,7 +1518,7 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
               immediate: isImmediate,
             });
             if (changed || catalogRebuilt) {
-              applyGeopoliticalFeatureStates(frame);
+              applyGeopoliticalFeatureStates(frame, 'geojson');
               if (frame.isAnimating) {
                 scheduleGeopoliticalFade();
               }
@@ -1715,10 +1871,12 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       lastPaintCache.clear();
       lastThemeNight = null;
       lastUploadedCatalogSig = '__uninit__';
+      lastOverlayUploadedSig = '__uninit__';
       mountedMacroManifestSig = '__uninit__';
       mountedDetailEpochId = null;
       lastSentFeatureState.clear();
       hasRenderedInitialGeo = false;
+      hasRenderedInitialOverlay = false;
       lastSelectedRegionSig = '__init__';
       mortalityEnvInitialized = false;
 
@@ -2348,6 +2506,7 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
           activeTerritories: terrs,
           activeTerritoryMeta: terrMeta,
           isPmtilesMode: pmtilesOn,
+          hasIncrementalOverlay: overlayOn,
         } = latestRef.current;
 
         const candidateLayers: string[] = [];
@@ -2360,14 +2519,32 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
         const hasUnboundedActive =
           polList.some((p) => isUnboundedPolity(p)) && terrMeta.length > 0;
         if (hasDemarcatedActive) {
-          if (pmtilesOn) {
+          if (overlayOn) {
+            candidateLayers.push(
+              'polity-fill',
+              'pmtiles-detail-polity-fill',
+              'pmtiles-macro-polity-fill',
+            );
+          } else if (pmtilesOn) {
             candidateLayers.push('pmtiles-macro-polity-fill', 'pmtiles-detail-polity-fill');
           } else {
             candidateLayers.push('polity-fill');
           }
         }
         if (hasUnboundedActive) {
-          if (pmtilesOn) {
+          if (overlayOn) {
+            candidateLayers.push(
+              'unbounded-core-glaze',
+              'unbounded-influence-glaze',
+              'unbounded-sphere-fill',
+              'pmtiles-detail-unbounded-core-glaze',
+              'pmtiles-macro-unbounded-core-glaze',
+              'pmtiles-detail-unbounded-influence-glaze',
+              'pmtiles-macro-unbounded-influence-glaze',
+              'pmtiles-detail-unbounded-sphere-fill',
+              'pmtiles-macro-unbounded-sphere-fill',
+            );
+          } else if (pmtilesOn) {
             candidateLayers.push(
               'pmtiles-macro-unbounded-core-glaze',
               'pmtiles-detail-unbounded-core-glaze',
@@ -2434,6 +2611,7 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
         activeTerritories: terrs,
         activeTerritoryMeta: terrMeta,
         isPmtilesMode: pmtilesOn,
+        hasIncrementalOverlay: overlayOn,
       } = latestRef.current;
 
       // Priority 1: Transport route click (when active)
@@ -2509,14 +2687,22 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       const geoClickLayers = (
         pmtilesOn
           ? [
-              'pmtiles-macro-polity-fill',
+              ...(overlayOn
+                ? [
+                    'polity-fill',
+                    'unbounded-core-glaze',
+                    'unbounded-influence-glaze',
+                    'unbounded-sphere-fill',
+                  ]
+                : []),
               'pmtiles-detail-polity-fill',
-              'pmtiles-macro-unbounded-core-glaze',
+              'pmtiles-macro-polity-fill',
               'pmtiles-detail-unbounded-core-glaze',
-              'pmtiles-macro-unbounded-influence-glaze',
+              'pmtiles-macro-unbounded-core-glaze',
               'pmtiles-detail-unbounded-influence-glaze',
-              'pmtiles-macro-unbounded-sphere-fill',
+              'pmtiles-macro-unbounded-influence-glaze',
               'pmtiles-detail-unbounded-sphere-fill',
+              'pmtiles-macro-unbounded-sphere-fill',
             ]
           : ['polity-fill', 'unbounded-core-glaze', 'unbounded-influence-glaze']
       ).filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
@@ -2652,7 +2838,7 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     });
   }, []);
 
-  // Sync data layers whenever settled props, PMTiles manifest, selectedRange, selectedRegion, or multi-select activeLayers changes
+  // Sync data layers whenever settled props, PMTiles manifest, hot-reload overlay delta, selectedRange, selectedRegion, or activeLayers changes
   useEffect(() => {
     syncApiRef.current?.mountPmtilesIfReady();
     syncApiRef.current?.syncThemePaint();
@@ -2661,6 +2847,9 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
     currentYear,
     temporalManifest,
     isPmtilesMode,
+    hasIncrementalOverlay,
+    overlayDelta,
+    dataLayerRev,
     useDynamicGeoJsonFallback,
     selectedRange,
     activeLayers,
@@ -2769,6 +2958,7 @@ const MapLibreGlobeStageInner: React.FC<MapLibreGlobeStageProps> = ({
       className="relative w-full h-full overflow-hidden bg-[#04060B]"
       data-testid={projectionMode === '3d' ? 'maplibre-globe-stage' : 'maplibre-2d-stage'}
       data-pmtiles-mode={isPmtilesMode ? 'active' : 'fallback'}
+      data-pmtiles-overlay={hasIncrementalOverlay ? 'active' : 'none'}
     >
       {/* Orbital Horizon Radial Backdrop framing the 3D MapLibre Globe */}
       <div

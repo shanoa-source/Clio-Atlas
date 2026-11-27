@@ -113,11 +113,203 @@ export interface ValidationIssue {
   message: string;
 }
 
+export interface ValidateImportOptions {
+  /** Known polities from existing store/datasets for foreign-key validation on incremental patches */
+  existingPolities?: ImportedPolityRecord[];
+  /** Known territories from existing store/datasets for cross-dataset spatiotemporal OSM conflict detection */
+  existingTerritories?: ImportedTerritoryRecord[];
+  /** Bypass required territories[].polityId (strictly for legacy migration scripts) */
+  allowMissingPolityId?: boolean;
+  /** Bypass foreign-key existence check on territories[].polityId (strictly for standalone OSM pre-processing) */
+  skipForeignKeyCheck?: boolean;
+}
+
+export interface OsmSpatiotemporalConflict {
+  incomingIndex: number;
+  territoryId: string;
+  polityId: string;
+  conflictingTerritoryId: string;
+  conflictingPolityId: string;
+  sharedOsmIds: string[];
+  overlapStart: number;
+  overlapEnd: number;
+}
+
 export interface ValidationResult {
   valid: boolean;
   errors: ValidationIssue[];
   normalized: AtlasImportBundle;
   counts: Record<BundleCollectionKey, number>;
+}
+
+function fnv1aHex8(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function slugifyIdPart(raw: string, maxLen = 28): string {
+  const ascii = raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, maxLen)
+    .replace(/_+$/g, '');
+  return ascii;
+}
+
+/**
+ * Generates a deterministic, runtime-agnostic primary key (`book_<slug>_<hash8>`)
+ * for BookListItem records when `id` is omitted in raw input files.
+ */
+export function generateDeterministicBookId(raw: {
+  title?: unknown;
+  titleI18n?: LocalizedStringMap | Record<string, unknown>;
+  author?: unknown;
+  year?: unknown;
+  isbn?: unknown;
+}): string {
+  const title =
+    (typeof raw.title === 'string' && raw.title.trim()) ||
+    (raw.titleI18n && typeof raw.titleI18n.en === 'string' && raw.titleI18n.en.trim()) ||
+    (raw.titleI18n && typeof raw.titleI18n.zh === 'string' && raw.titleI18n.zh.trim()) ||
+    'untitled';
+  const author = typeof raw.author === 'string' ? raw.author.trim() : '';
+  const year = raw.year !== undefined && raw.year !== null ? String(raw.year).trim() : '';
+  const isbn = typeof raw.isbn === 'string' ? raw.isbn.trim() : '';
+  const slug = slugifyIdPart(
+    (raw.titleI18n && typeof raw.titleI18n.en === 'string' && raw.titleI18n.en.trim()) || title,
+  );
+  const canonical = `${title.toLowerCase()}|${author.toLowerCase()}|${year}|${isbn.toLowerCase()}`;
+  const hash = fnv1aHex8(canonical);
+  return slug ? `book_${slug}_${hash}` : `book_${hash}`;
+}
+
+/**
+ * Generates a deterministic, runtime-agnostic primary key (`evt_<slug>_<hash8>`)
+ * for CustomHistoricalEvent records when `id` is omitted in raw input files.
+ */
+export function generateDeterministicEventId(raw: {
+  nameZh?: unknown;
+  title?: unknown;
+  nameI18n?: LocalizedStringMap | Record<string, unknown>;
+  year?: unknown;
+  startYear?: unknown;
+  endYear?: unknown;
+  locationNameZh?: unknown;
+  coords?: unknown;
+}): string {
+  const label =
+    (raw.nameI18n && typeof raw.nameI18n.en === 'string' && raw.nameI18n.en.trim()) ||
+    (typeof raw.title === 'string' && raw.title.trim()) ||
+    (typeof raw.nameZh === 'string' && raw.nameZh.trim()) ||
+    (raw.nameI18n && typeof raw.nameI18n.zh === 'string' && raw.nameI18n.zh.trim()) ||
+    'event';
+  const yrStart =
+    raw.startYear !== undefined
+      ? String(raw.startYear)
+      : raw.year !== undefined
+        ? String(raw.year)
+        : '';
+  const yrEnd = raw.endYear !== undefined ? String(raw.endYear) : yrStart;
+  const loc = typeof raw.locationNameZh === 'string' ? raw.locationNameZh.trim() : '';
+  const coordsPart =
+    Array.isArray(raw.coords) && raw.coords.length === 2
+      ? `${raw.coords[0]},${raw.coords[1]}`
+      : '';
+  const slug = slugifyIdPart(label);
+  const canonical = `${label.toLowerCase()}|${yrStart}|${yrEnd}|${loc.toLowerCase()}|${coordsPart}`;
+  const hash = fnv1aHex8(canonical);
+  return slug ? `evt_${slug}_${hash}` : `evt_${hash}`;
+}
+
+/**
+ * Detects spatiotemporal OSM parcel occupation conflicts where two territories owned by
+ * different polities claim the same `osmId` during overlapping `[validFrom, validTo]` years
+ * without declaring distinct explicit `sovereigntyPriority` levels.
+ */
+export function detectOsmSpatiotemporalConflicts(
+  incomingTerritories: Array<{ record: ImportedTerritoryRecord; origIdx: number }>,
+  existingTerritories: ImportedTerritoryRecord[] = [],
+  knownPolityById: ReadonlyMap<string, ImportedPolityRecord> = new Map(),
+): OsmSpatiotemporalConflict[] {
+  const conflicts: OsmSpatiotemporalConflict[] = [];
+  const incomingIdSet = new Set(incomingTerritories.map((x) => x.record.id));
+  const retainedExisting = existingTerritories.filter((t) => !incomingIdSet.has(t.id));
+
+  const resolveLineageKey = (polityId: string): string => {
+    const pol = knownPolityById.get(polityId);
+    return pol?.polityGroupId || polityId;
+  };
+
+  const checkPair = (
+    inc: ImportedTerritoryRecord,
+    origIdx: number,
+    other: ImportedTerritoryRecord,
+  ): void => {
+    if (!inc.polityId || !other.polityId) return;
+    if (inc.id === other.id) return;
+    if (inc.polityId === other.polityId) return;
+    if (resolveLineageKey(inc.polityId) === resolveLineageKey(other.polityId)) return;
+    if (inc.osmIds.length === 0 || other.osmIds.length === 0) return;
+
+    const overlapStart = Math.max(inc.validFrom, other.validFrom);
+    const overlapEnd = Math.min(inc.validTo, other.validTo);
+    if (overlapStart > overlapEnd) return;
+
+    const otherSet = new Set(other.osmIds);
+    const shared = inc.osmIds.filter((oid) => otherSet.has(oid));
+    if (shared.length === 0) return;
+
+    const hasDistinctPriority =
+      typeof inc.sovereigntyPriority === 'number' &&
+      Number.isInteger(inc.sovereigntyPriority) &&
+      typeof other.sovereigntyPriority === 'number' &&
+      Number.isInteger(other.sovereigntyPriority) &&
+      inc.sovereigntyPriority !== other.sovereigntyPriority;
+
+    if (hasDistinctPriority) return;
+
+    conflicts.push({
+      incomingIndex: origIdx,
+      territoryId: inc.id,
+      polityId: inc.polityId,
+      conflictingTerritoryId: other.id,
+      conflictingPolityId: other.polityId,
+      sharedOsmIds: Array.from(new Set(shared)),
+      overlapStart,
+      overlapEnd,
+    });
+  };
+
+  // 1. Pairwise check within incoming batch
+  for (let i = 0; i < incomingTerritories.length; i++) {
+    for (let j = i + 1; j < incomingTerritories.length; j++) {
+      checkPair(
+        incomingTerritories[j].record,
+        incomingTerritories[j].origIdx,
+        incomingTerritories[i].record,
+      );
+    }
+  }
+
+  // 2. Check incoming batch against retained existing territories
+  for (let i = 0; i < incomingTerritories.length; i++) {
+    for (let j = 0; j < retainedExisting.length; j++) {
+      checkPair(
+        incomingTerritories[i].record,
+        incomingTerritories[i].origIdx,
+        retainedExisting[j],
+      );
+    }
+  }
+
+  return conflicts;
 }
 
 export interface ImportExecutionResult {
@@ -128,7 +320,7 @@ export interface ImportExecutionResult {
   errors: ValidationIssue[];
   counts: Record<BundleCollectionKey, number>;
   writtenFile?: string;
-  persistence?: 'node-disk' | 'cloudflare-kv' | 'edge-memory';
+  persistence?: 'cloudflare-d1' | 'node-disk' | 'cloudflare-kv' | 'edge-memory';
 }
 
 export interface ImportedDataQueryFilter {
@@ -486,17 +678,16 @@ function validateBooksArray(
     if (!isNonEmptyString(raw.title)) {
       errors.push({ path: `${p}.title`, message: 'Book title is required and must be non-empty.' });
     }
-    if (raw.id !== undefined) {
-      if (!isNonEmptyString(raw.id)) {
-        errors.push({
-          path: `${p}.id`,
-          message: 'Book id, when provided, must be a non-empty string.',
-        });
-      } else if (seenIds.has(raw.id)) {
-        errors.push({ path: `${p}.id`, message: `Duplicate book id "${raw.id}".` });
-      } else {
-        seenIds.add(raw.id);
-      }
+    if (!isNonEmptyString(raw.id)) {
+      errors.push({
+        path: `${p}.id`,
+        message:
+          'Book id is required and must be a non-empty stable unique identifier (run CLI cleaner to auto-generate deterministic slug+hash IDs).',
+      });
+    } else if (seenIds.has(raw.id.trim())) {
+      errors.push({ path: `${p}.id`, message: `Duplicate book id "${raw.id.trim()}".` });
+    } else {
+      seenIds.add(raw.id.trim());
     }
     if (
       raw.year === 0 ||
@@ -527,9 +718,9 @@ function validateBooksArray(
       errors,
     );
 
-    if (isNonEmptyString(raw.title)) {
+    if (isNonEmptyString(raw.title) && isNonEmptyString(raw.id)) {
       out.push({
-        ...(isNonEmptyString(raw.id) ? { id: raw.id.trim() } : {}),
+        id: raw.id.trim(),
         title: raw.title.trim(),
         ...(titleI18n ? { titleI18n } : {}),
         ...(typeof raw.author === 'string' ? { author: raw.author.trim() } : {}),
@@ -581,14 +772,16 @@ function validateCustomEventsArray(
         message: 'At least one of nameZh, title, or nameI18n.{zh,en,de} is required.',
       });
     }
-    if (raw.id !== undefined) {
-      if (!isNonEmptyString(raw.id)) {
-        errors.push({ path: `${p}.id`, message: 'Event id must be a non-empty string.' });
-      } else if (seenIds.has(raw.id)) {
-        errors.push({ path: `${p}.id`, message: `Duplicate event id "${raw.id}".` });
-      } else {
-        seenIds.add(raw.id);
-      }
+    if (!isNonEmptyString(raw.id)) {
+      errors.push({
+        path: `${p}.id`,
+        message:
+          'Event id is required and must be a non-empty stable unique identifier (run CLI cleaner to auto-generate deterministic slug+hash IDs).',
+      });
+    } else if (seenIds.has(raw.id.trim())) {
+      errors.push({ path: `${p}.id`, message: `Duplicate event id "${raw.id.trim()}".` });
+    } else {
+      seenIds.add(raw.id.trim());
     }
     const validEvYear =
       raw.year !== undefined
@@ -618,9 +811,9 @@ function validateCustomEventsArray(
       errors,
     );
 
-    if (hasAnyTitle) {
+    if (hasAnyTitle && isNonEmptyString(raw.id)) {
       out.push({
-        ...(isNonEmptyString(raw.id) ? { id: raw.id.trim() } : {}),
+        id: raw.id.trim(),
         ...(isNonEmptyString(raw.title) ? { title: raw.title.trim() } : {}),
         ...(isNonEmptyString(raw.nameZh) ? { nameZh: raw.nameZh.trim() } : {}),
         ...(nameI18n ? { nameI18n } : {}),
@@ -689,6 +882,7 @@ function validatePreLinnaeanDiscovererString(
 export function validateImportPayload(
   rawPayload: unknown,
   target: ImportTarget = 'bundle',
+  options: ValidateImportOptions = {},
 ): ValidationResult {
   const errors: ValidationIssue[] = [];
   const normalized = createEmptyAtlasBundle();
@@ -788,6 +982,12 @@ export function validateImportPayload(
           errors.push({ path: `${p}.id`, message: `Duplicate polity id "${raw.id}".` });
         } else {
           seen.add(raw.id);
+        }
+        if (raw.polityGroupId !== undefined && !isNonEmptyString(raw.polityGroupId)) {
+          errors.push({
+            path: `${p}.polityGroupId`,
+            message: 'polityGroupId, when provided, must be a non-empty string.',
+          });
         }
         if (!isNonEmptyString(raw.nameZh)) {
           errors.push({ path: `${p}.nameZh`, message: 'nameZh is required.' });
@@ -920,6 +1120,9 @@ export function validateImportPayload(
         if (errors.length === beforeCount && capitalCoords) {
           const rec: ImportedPolityRecord = {
             id: raw.id.trim(),
+            ...(isNonEmptyString(raw.polityGroupId)
+              ? { polityGroupId: raw.polityGroupId.trim() }
+              : {}),
             nameZh: raw.nameZh.trim(),
             nameEn: raw.nameEn.trim(),
             ...(isNonEmptyString(raw.nameDe) ? { nameDe: raw.nameDe.trim() } : {}),
@@ -950,6 +1153,10 @@ export function validateImportPayload(
   }
 
   // 2. Territories: support resolved `osmIds` OR (`modernAdminNameEn` + `approxBBox`) for `scripts/resolve-osm-ids.ts` post-processing
+  const normalizedTerritoriesWithIndex: Array<{
+    record: ImportedTerritoryRecord;
+    origIdx: number;
+  }> = [];
   if (rawPayload.territories !== undefined) {
     if (!Array.isArray(rawPayload.territories)) {
       errors.push({ path: 'territories', message: 'territories must be an array.' });
@@ -983,6 +1190,15 @@ export function validateImportPayload(
         } else {
           seen.add(raw.id);
         }
+        if (!isNonEmptyString(raw.polityId)) {
+          if (!options.allowMissingPolityId) {
+            errors.push({
+              path: `${p}.polityId`,
+              message:
+                'polityId is required to bind every territory to a governing polity (run scripts/migrate-territory-polity-ids.ts for legacy datasets).',
+            });
+          }
+        }
         if (!isNonEmptyString(raw.nameZh)) {
           errors.push({ path: `${p}.nameZh`, message: 'nameZh is required.' });
         }
@@ -1008,6 +1224,17 @@ export function validateImportPayload(
           errors.push({
             path: `${p}.tier`,
             message: `tier must be one of: ${Array.from(VALID_TERRITORY_TIERS).join(', ')}.`,
+          });
+        }
+        if (
+          raw.sovereigntyPriority !== undefined &&
+          (!isInteger(raw.sovereigntyPriority) ||
+            raw.sovereigntyPriority < 1 ||
+            raw.sovereigntyPriority > 100)
+        ) {
+          errors.push({
+            path: `${p}.sovereigntyPriority`,
+            message: 'sovereigntyPriority must be an integer between 1 and 100.',
           });
         }
 
@@ -1072,12 +1299,15 @@ export function validateImportPayload(
         if (errors.length === beforeCount) {
           const rec: ImportedTerritoryRecord = {
             id: raw.id.trim(),
-            ...(isNonEmptyString(raw.polityId) ? { polityId: raw.polityId.trim() } : {}),
+            polityId: isNonEmptyString(raw.polityId) ? raw.polityId.trim() : '',
             nameZh: raw.nameZh.trim(),
             ...(nameI18n ? { nameI18n } : {}),
             validFrom: raw.validFrom,
             validTo: raw.validTo,
             tier: raw.tier as TerritoryTier,
+            ...(isInteger(raw.sovereigntyPriority)
+              ? { sovereigntyPriority: raw.sovereigntyPriority }
+              : {}),
             ...(isNonEmptyString(raw.modernAdminNameEn)
               ? { modernAdminNameEn: raw.modernAdminNameEn.trim() }
               : {}),
@@ -1089,6 +1319,7 @@ export function validateImportPayload(
             ...(approxBBox ? { approxBBox } : {}),
           };
           normalized.territories.push(rec);
+          normalizedTerritoriesWithIndex.push({ record: rec, origIdx: idx });
         }
       });
     }
@@ -1763,6 +1994,40 @@ export function validateImportPayload(
     }
   }
 
+  // 9. Cross-Collection Multi-Civilization Integrity Guardrails (Foreign Keys & Spatiotemporal OSM Conflict Detection)
+  if (normalizedTerritoriesWithIndex.length > 0) {
+    const knownPolityById = new Map<string, ImportedPolityRecord>();
+    for (const p of options.existingPolities ?? []) {
+      knownPolityById.set(p.id, p);
+    }
+    for (const p of normalized.polities) {
+      knownPolityById.set(p.id, p);
+    }
+
+    if (!options.skipForeignKeyCheck) {
+      for (const { record, origIdx } of normalizedTerritoriesWithIndex) {
+        if (record.polityId && !knownPolityById.has(record.polityId)) {
+          errors.push({
+            path: `territories[${origIdx}].polityId`,
+            message: `Foreign key violation: polityId "${record.polityId}" does not exist in polities[] or loaded datasets.`,
+          });
+        }
+      }
+    }
+
+    const osmConflicts = detectOsmSpatiotemporalConflicts(
+      normalizedTerritoriesWithIndex,
+      options.existingTerritories ?? [],
+      knownPolityById,
+    );
+    for (const conflict of osmConflicts) {
+      errors.push({
+        path: `territories[${conflict.incomingIndex}].osmIds`,
+        message: `Spatiotemporal OSM conflict: osmId(s) [${conflict.sharedOsmIds.join(', ')}] occupied simultaneously by "${conflict.territoryId}" (polityId="${conflict.polityId}") and "${conflict.conflictingTerritoryId}" (polityId="${conflict.conflictingPolityId}") during [${conflict.overlapStart}, ${conflict.overlapEnd}]. Separate time spans or declare distinct integer sovereigntyPriority (1..100) on both territories.`,
+      });
+    }
+  }
+
   return {
     valid: errors.length === 0,
     errors,
@@ -1818,12 +2083,28 @@ export function applyImportMutationToSnapshot(params: {
   target: ImportTarget;
   mode: ImportMode;
   dryRun: boolean;
+  existingDatasetsBundle?: Partial<AtlasImportBundle>;
 }): {
   result: ImportExecutionResult;
   nextSnapshot: AtlasRawStoreSnapshot;
 } {
-  const { snapshot, payload, target, mode, dryRun } = params;
-  const validation = validateImportPayload(payload, target);
+  const { snapshot, payload, target, mode, dryRun, existingDatasetsBundle } = params;
+  const validationOptions: ValidateImportOptions =
+    target === 'bundle'
+      ? {
+          existingPolities: mergeByKey(
+            existingDatasetsBundle?.polities ?? [],
+            mode === 'merge' ? snapshot.bundle.polities : [],
+            (p) => p.id,
+          ),
+          existingTerritories: mergeByKey(
+            existingDatasetsBundle?.territories ?? [],
+            mode === 'merge' ? snapshot.bundle.territories : [],
+            (t) => t.id,
+          ),
+        }
+      : {};
+  const validation = validateImportPayload(payload, target, validationOptions);
 
   if (!validation.valid) {
     return {
@@ -1846,7 +2127,7 @@ export function applyImportMutationToSnapshot(params: {
         : mergeByKey(
             snapshot.books,
             validation.normalized.books,
-            (b, idx) => b.id || `${b.title || ''}::${b.author || idx}`,
+            (b) => b.id || generateDeterministicBookId(b),
           );
     const summaryBundle = createEmptyAtlasBundle();
     summaryBundle.books = nextBooks;
@@ -1871,8 +2152,7 @@ export function applyImportMutationToSnapshot(params: {
         : mergeByKey(
             snapshot.customEvents,
             validation.normalized.customEvents,
-            (ev, idx) =>
-              ev.id || `${ev.nameZh || ev.title || idx}::${ev.startYear ?? ev.year ?? ''}`,
+            (ev) => ev.id || generateDeterministicEventId(ev),
           );
     const summaryBundle = createEmptyAtlasBundle();
     summaryBundle.customEvents = nextEvents;
@@ -1970,13 +2250,12 @@ export function applyImportMutationToSnapshot(params: {
           books: mergeByKey(
             current.books,
             inc.books,
-            (b, idx) => b.id || `${b.title || ''}::${b.author || idx}`,
+            (b) => b.id || generateDeterministicBookId(b),
           ),
           customEvents: mergeByKey(
             current.customEvents,
             inc.customEvents,
-            (ev, idx) =>
-              ev.id || `${ev.nameZh || ev.title || idx}::${ev.startYear ?? ev.year ?? ''}`,
+            (ev) => ev.id || generateDeterministicEventId(ev),
           ),
         };
 
@@ -2024,7 +2303,7 @@ export function filterSnapshotData(
       ? mergeByKey(
           snapshot.bundle.books,
           validateImportPayload(snapshot.books, 'books').normalized.books,
-          (b, idx) => b.id || `${b.title || ''}::${b.author || idx}`,
+          (b) => b.id || generateDeterministicBookId(b),
         )
       : snapshot.bundle.books;
 
@@ -2033,8 +2312,7 @@ export function filterSnapshotData(
       ? mergeByKey(
           snapshot.bundle.customEvents,
           validateImportPayload(snapshot.customEvents, 'events').normalized.customEvents,
-          (ev, idx) =>
-            ev.id || `${ev.nameZh || ev.title || idx}::${ev.startYear ?? ev.year ?? ''}`,
+          (ev) => ev.id || generateDeterministicEventId(ev),
         )
       : snapshot.bundle.customEvents;
 

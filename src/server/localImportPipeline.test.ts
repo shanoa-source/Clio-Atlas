@@ -7,6 +7,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { runImportCli } from '../../scripts/import-data';
+import { migrateLegacyDatasetPolityIds } from '../../scripts/migrate-territory-polity-ids';
 import { createApiApp } from '../../server';
 import { createEmptyAtlasBundle } from './dataImportService';
 import {
@@ -435,5 +436,191 @@ test('CLI supports one-click --git-commit and live --hot-reload to /api/data/imp
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(gitRepoDir, { recursive: true, force: true });
     fs.rmSync(remoteServerDir, { recursive: true, force: true });
+  }
+});
+
+test('parseAndCleanImportJson auto-generates deterministic book/event IDs and CLI --dataset <id> writes finalized dataset + regenerates generatedDatasets.ts', async () => {
+  // 1. Deterministic stable primary key generation for books & customEvents omitting `id`
+  const rawBookEventJson = JSON.stringify({
+    schemaVersion: '1.0.0',
+    books: [
+      {
+        title: '史记·大宛列传',
+        titleI18n: { zh: '史记·大宛列传', en: 'Shiji: Account of Dayuan' },
+        author: '司马迁',
+        year: -91,
+      },
+    ],
+    customEvents: [
+      {
+        nameZh: '张骞第一次出使西域',
+        nameI18n: { zh: '张骞第一次出使西域', en: 'Zhang Qian Embassy to the Western Regions' },
+        year: -138,
+        locationNameZh: '长安',
+        coords: [108.94, 34.34],
+      },
+    ],
+  });
+  const clean1 = parseAndCleanImportJson(rawBookEventJson, 'bundle');
+  const clean2 = parseAndCleanImportJson(rawBookEventJson, 'bundle');
+  assert.equal(clean1.ok, true);
+  assert.equal(clean2.ok, true);
+  if (clean1.ok && clean2.ok) {
+    assert.equal(clean1.normalizationStats.generatedBookIds, 1);
+    assert.equal(clean1.normalizationStats.generatedEventIds, 1);
+    const b1 = (clean1.cleanedPayload as any).books[0].id;
+    const b2 = (clean2.cleanedPayload as any).books[0].id;
+    const e1 = (clean1.cleanedPayload as any).customEvents[0].id;
+    const e2 = (clean2.cleanedPayload as any).customEvents[0].id;
+    assert.match(b1, /^book_[a-z0-9_]+_[0-9a-f]{8}$/);
+    assert.equal(b1, b2, 'Repeated cleaning must produce identical deterministic book id');
+    assert.match(e1, /^evt_[a-z0-9_]+_[0-9a-f]{8}$/);
+    assert.equal(e1, e2, 'Repeated cleaning must produce identical deterministic event id');
+  }
+
+  // 2. Legacy dataset migration script backfills polityGroupId and territories[].polityId cleanly
+  const migrated = migrateLegacyDatasetPolityIds(
+    {
+      datasetMeta: { id: 'han_legacy' },
+      polities: [
+        {
+          id: 'han_west',
+          startYear: -202,
+          endYear: 8,
+          capitalCoords: [108.94, 34.34],
+        },
+        {
+          id: 'han_east',
+          startYear: 25,
+          endYear: 220,
+          capitalCoords: [112.45, 34.62],
+        },
+      ],
+      territories: [
+        {
+          id: 'terr_guanzhong',
+          validFrom: -202,
+          validTo: 220,
+          approxBBox: { minLon: 108, minLat: 33.8, maxLon: 110, maxLat: 35 },
+        },
+      ],
+    },
+    'han_legacy',
+  );
+  assert.equal(migrated.unresolvedTerritoryIds.length, 0);
+  assert.equal(migrated.updatedPolities, 2);
+  assert.equal(migrated.updatedTerritories, 1);
+  assert.equal(migrated.data.polities[0].polityGroupId, 'han_legacy');
+  assert.equal(migrated.data.polities[1].polityGroupId, 'han_legacy');
+  assert.equal(migrated.data.territories[0].polityId, 'han_west');
+
+  // 3. CLI `--dataset <id>` precipitates finalized dataset directly into data/datasets/<id>.json + regenerates index + git commits both
+  const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-cli-dataset-'));
+  try {
+    fs.mkdirSync(path.join(tempRepo, 'data', 'datasets'), { recursive: true });
+    fs.mkdirSync(path.join(tempRepo, 'data', 'imports'), { recursive: true });
+    fs.mkdirSync(path.join(tempRepo, 'src', 'shared'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tempRepo, 'data', 'imports', 'atlas_bundle.json'),
+      `${JSON.stringify(createEmptyAtlasBundle(), null, 2)}\n`,
+      'utf8',
+    );
+    execFileSync('git', ['init'], { cwd: tempRepo, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'editor@clioatlas.org'], {
+      cwd: tempRepo,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['config', 'user.name', 'Clio Data Editor'], {
+      cwd: tempRepo,
+      stdio: 'ignore',
+    });
+    execFileSync('git', ['add', '.'], { cwd: tempRepo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: tempRepo, stdio: 'ignore' });
+
+    const inputPath = path.join(tempRepo, 'tang_input.json');
+    fs.writeFileSync(
+      inputPath,
+      JSON.stringify({
+        schemaVersion: '1.0.0',
+        datasetMeta: {
+          id: 'tang_chang_an',
+          labelEn: 'Tang Dynasty',
+          labelZh: '大唐盛世',
+        },
+        polities: [
+          {
+            id: 'pol_tang_zhenguan',
+            nameZh: '唐朝（贞观之治）',
+            nameEn: 'Tang Dynasty (Zhenguan)',
+            startYear: 618,
+            endYear: 907,
+            representativeColor: '#D97706',
+            borderColor: '#FDE68A',
+            flagId: 'imperial_athens',
+            flagLabel: 'TANG',
+            capitalName: 'Chang-an',
+            capitalCoords: [108.94, 34.34],
+          },
+        ],
+        territories: [
+          {
+            id: 'terr_jingzhao',
+            polityId: 'pol_tang_zhenguan',
+            nameZh: '京兆府核心区',
+            validFrom: 618,
+            validTo: 907,
+            tier: 'metropolis',
+            osmIds: ['R913068'],
+          },
+        ],
+      }),
+      'utf8',
+    );
+
+    const io = createMemoryIo();
+    const exitCode = await runImportCli(
+      [
+        inputPath,
+        '--dataset',
+        'tang_chang_an',
+        '--base-dir',
+        tempRepo,
+        '--yes',
+        '--git-commit',
+        '--no-color',
+      ],
+      { stdin: io.stdin, stdout: io.stdout, stderr: io.stderr },
+    );
+    assert.equal(exitCode, 0, `CLI --dataset failed: ${io.getStderr()}`);
+
+    const datasetFile = path.join(tempRepo, 'data', 'datasets', 'tang_chang_an.json');
+    assert.equal(fs.existsSync(datasetFile), true, 'Expected data/datasets/tang_chang_an.json');
+    const savedDs = JSON.parse(fs.readFileSync(datasetFile, 'utf8'));
+    assert.equal(savedDs.datasetMeta.id, 'tang_chang_an');
+    assert.equal(savedDs.polities.length, 1);
+    assert.equal(savedDs.territories.length, 1);
+
+    // Ensure atlas_bundle.json stayed empty!
+    const savedBundle = JSON.parse(
+      fs.readFileSync(path.join(tempRepo, 'data', 'imports', 'atlas_bundle.json'), 'utf8'),
+    );
+    assert.equal(savedBundle.polities.length, 0);
+
+    // Ensure generatedDatasets.ts auto-discovered tang_chang_an.json
+    const genIndexPath = path.join(tempRepo, 'src', 'shared', 'generatedDatasets.ts');
+    assert.equal(fs.existsSync(genIndexPath), true);
+    const genIndexText = fs.readFileSync(genIndexPath, 'utf8');
+    assert.match(genIndexText, /tang_chang_an\.json/);
+    assert.match(genIndexText, /"tang_chang_an"/);
+
+    // Reject combining --dataset with non-bundle --target
+    const badIo = createMemoryIo();
+    const badCode = await runImportCli(
+      [inputPath, '--dataset', 'tang_chang_an', '--target', 'books', '--base-dir', tempRepo, '--no-color'],
+      { stdin: badIo.stdin, stdout: badIo.stdout, stderr: badIo.stderr },
+    );
+    assert.notEqual(badCode, 0);
+  } finally {
+    fs.rmSync(tempRepo, { recursive: true, force: true });
   }
 });

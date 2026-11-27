@@ -1,18 +1,31 @@
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
+import { generateDatasetIndex } from '../../scripts/generate-dataset-index';
 import {
   AtlasRawStoreSnapshot,
   BUNDLE_COLLECTION_KEYS,
   BundleCollectionKey,
+  generateDeterministicBookId,
+  generateDeterministicEventId,
   ImportExecutionResult,
   ImportMode,
   ImportTarget,
   isPlainObject,
+  mergeByKey,
   validateImportPayload,
+  ValidateImportOptions,
   ValidationIssue,
 } from '../shared/dataValidator';
 import { AtlasImportBundle, BookListItem, CustomHistoricalEvent } from '../types/history';
-import { importDataToDisk, loadDiskSnapshot } from './dataImportService';
+import {
+  DATASET_ID_RE,
+  DatasetFileMetadata,
+  discoverBackendDatasetsFromDisk,
+  importDataToDisk,
+  loadDatasetFileFromDisk,
+  loadDiskSnapshot,
+} from './dataImportService';
 
 export interface AnsiStyler {
   bold: (s: string) => string;
@@ -66,6 +79,7 @@ export interface CleanAndParseOutcome {
   ok: boolean;
   syntaxError?: JsonSyntaxDiagnostic;
   cleanedPayload?: unknown;
+  extractedDatasetMeta?: Partial<DatasetFileMetadata>;
   cleanNotes: string[];
   normalizationStats: {
     trimmedStrings: number;
@@ -74,6 +88,8 @@ export interface CleanAndParseOutcome {
     uppercasedCountryCodes: number;
     strippedDatasetMeta: boolean;
     strippedBom: boolean;
+    generatedBookIds: number;
+    generatedEventIds: number;
   };
 }
 
@@ -166,10 +182,31 @@ function cleanValueRecursive(
   return val;
 }
 
+function ensureStableIdsOnArray(
+  arr: unknown,
+  kind: 'books' | 'events',
+  stats: CleanAndParseOutcome['normalizationStats'],
+): void {
+  if (!Array.isArray(arr)) return;
+  for (const item of arr) {
+    if (!isPlainObject(item)) continue;
+    const hasId = typeof item.id === 'string' && item.id.trim().length > 0;
+    if (hasId) continue;
+    if (kind === 'books') {
+      item.id = generateDeterministicBookId(item);
+      stats.generatedBookIds++;
+    } else {
+      item.id = generateDeterministicEventId(item);
+      stats.generatedEventIds++;
+    }
+  }
+}
+
 /**
  * Step 1: Parses raw JSON text (with exact line/column pinpointing on syntax errors) and
- * performs safe, non-destructive normalization (BOM removal, optional `datasetMeta` unwrap,
- * whitespace trimming, valid hex/OSM/ISO casing) without masking invalid schema values.
+ * performs safe, non-destructive normalization (BOM removal, optional `datasetMeta` extraction,
+ * deterministic slug+hash ID generation for books/events, whitespace trimming, valid hex/OSM/ISO casing)
+ * without masking invalid schema values.
  */
 export function parseAndCleanImportJson(
   rawText: string,
@@ -182,6 +219,8 @@ export function parseAndCleanImportJson(
     uppercasedCountryCodes: 0,
     strippedDatasetMeta: false,
     strippedBom: false,
+    generatedBookIds: 0,
+    generatedEventIds: 0,
   };
 
   let text = rawText;
@@ -202,20 +241,45 @@ export function parseAndCleanImportJson(
     };
   }
 
+  let extractedDatasetMeta: Partial<DatasetFileMetadata> | undefined;
   if (target === 'bundle' && isPlainObject(parsed) && 'datasetMeta' in parsed) {
     const copy = { ...parsed };
+    if (isPlainObject(copy.datasetMeta)) {
+      extractedDatasetMeta = cleanValueRecursive(
+        copy.datasetMeta,
+        null,
+        stats,
+      ) as Partial<DatasetFileMetadata>;
+    }
     delete copy.datasetMeta;
     parsed = copy;
     stats.strippedDatasetMeta = true;
   }
 
   const cleanedPayload = cleanValueRecursive(parsed, null, stats);
+
+  // Deterministically backfill missing primary keys on books[] and customEvents[]
+  if (target === 'books') {
+    ensureStableIdsOnArray(cleanedPayload, 'books', stats);
+  } else if (target === 'events') {
+    ensureStableIdsOnArray(cleanedPayload, 'events', stats);
+  } else if (target === 'bundle' && isPlainObject(cleanedPayload)) {
+    ensureStableIdsOnArray(cleanedPayload.books, 'books', stats);
+    ensureStableIdsOnArray(cleanedPayload.customEvents, 'events', stats);
+  }
+
   const cleanNotes: string[] = [];
   if (stats.strippedBom) {
     cleanNotes.push('已自动移除文件头 UTF-8 BOM 标记');
   }
   if (stats.strippedDatasetMeta) {
-    cleanNotes.push('已自动剥离顶层 datasetMeta 元数据包装字段');
+    cleanNotes.push('已提取并剥离顶层 datasetMeta 元数据包装字段');
+  }
+  if (stats.generatedBookIds > 0) {
+    cleanNotes.push(`已为 ${stats.generatedBookIds} 条参考书目自动生成确定性主键 id (slug+hash)`);
+  }
+  if (stats.generatedEventIds > 0) {
+    cleanNotes.push(`已为 ${stats.generatedEventIds} 条历史事件自动生成确定性主键 id (slug+hash)`);
   }
   if (stats.trimmedStrings > 0) {
     cleanNotes.push(`已自动清理 ${stats.trimmedStrings} 处字符串首尾多余空白`);
@@ -233,6 +297,7 @@ export function parseAndCleanImportJson(
   return {
     ok: true,
     cleanedPayload,
+    ...(extractedDatasetMeta ? { extractedDatasetMeta } : {}),
     cleanNotes,
     normalizationStats: stats,
   };
@@ -333,6 +398,27 @@ function classifyIssueHint(issue: ValidationIssue): { categoryZh: string; hintZh
       categoryZh: '空间经纬度越界或格式非法',
       hintZh:
         '坐标须为 [经度, 纬度] 数字二元组，经度范围 [-180, 180]，纬度范围 [-90, 90]；切勿颠倒纬经顺序。',
+    };
+  }
+  if (/polityId is required|Foreign key violation/i.test(msg)) {
+    return {
+      categoryZh: '外键约束违规 · 政权归属缺失或不存在',
+      hintZh:
+        '每条疆域必须显式填写 polityId 且指向 polities[] 或已有数据集中真实存在的政权 ID（历史旧数据可先运行 npm run data:migrate-polity-ids 补齐）。',
+    };
+  }
+  if (/Spatiotemporal OSM conflict/i.test(msg)) {
+    return {
+      categoryZh: '时空主权冲突 · OSM 政区重叠占领',
+      hintZh:
+        '同一 osmId 在重叠年份区间内不可同时归属两个不同政权；请切分有效年份区间，或为两条记录显式指定不同的 sovereigntyPriority (1..100) 主权优先级。',
+    };
+  }
+  if (/Book id is required|Event id is required/i.test(msg)) {
+    return {
+      categoryZh: '主键规范违规 · 缺少稳定唯一 ID',
+      hintZh:
+        'books[] 与 customEvents[] 均须具备稳定唯一 id（通过 npm run data:import 清洗阶段可自动生成确定性 slug+hash ID）。',
     };
   }
   if (/OpenStreetMap ID|osmIds/i.test(msg)) {
@@ -451,6 +537,8 @@ export interface CollectionUpsertDiff {
 export interface BundleUpsertPlan {
   target: ImportTarget;
   mode: ImportMode;
+  datasetId?: string;
+  datasetMeta?: Partial<DatasetFileMetadata>;
   targetRelativeFile: string;
   normalizedBundle: AtlasImportBundle;
   payloadToCommit: unknown;
@@ -470,13 +558,13 @@ export interface BundleUpsertPlan {
 function getRecordKey(col: BundleCollectionKey, item: any, idx: number): string {
   if (col === 'books') {
     const b = item as BookListItem;
-    return b.id || `${b.title || ''}::${b.author || idx}`;
+    return b.id || generateDeterministicBookId(b);
   }
   if (col === 'customEvents') {
     const ev = item as CustomHistoricalEvent;
-    return ev.id || `${ev.nameZh || ev.title || idx}::${ev.startYear ?? ev.year ?? ''}`;
+    return ev.id || generateDeterministicEventId(ev);
   }
-  return String(item.id);
+  return String(item.id ?? idx);
 }
 
 function getRecordDisplayLabel(col: BundleCollectionKey, item: any): string {
@@ -571,6 +659,8 @@ export function prepareLocalImportPlan(params: {
   cleanedPayload: unknown;
   target?: ImportTarget;
   mode?: ImportMode;
+  datasetId?: string;
+  datasetMeta?: Partial<DatasetFileMetadata>;
   snapshotOverride?: AtlasRawStoreSnapshot;
 }):
   | { ok: true; plan: BundleUpsertPlan }
@@ -580,10 +670,84 @@ export function prepareLocalImportPlan(params: {
     cleanedPayload,
     target = 'bundle',
     mode = 'merge',
+    datasetId,
+    datasetMeta,
     snapshotOverride,
   } = params;
 
-  const validation = validateImportPayload(cleanedPayload, target);
+  if (datasetId !== undefined) {
+    if (target !== 'bundle') {
+      return {
+        ok: false,
+        issues: diagnoseValidationErrors(cleanedPayload, [
+          {
+            path: 'datasetId',
+            message: '--dataset <id> can only be used with target="bundle".',
+          },
+        ]),
+      };
+    }
+    if (!DATASET_ID_RE.test(datasetId)) {
+      return {
+        ok: false,
+        issues: diagnoseValidationErrors(cleanedPayload, [
+          {
+            path: 'datasetId',
+            message: `Invalid dataset id "${datasetId}"; expected 1-64 alphanumeric/underscore/hyphen characters.`,
+          },
+        ]),
+      };
+    }
+  }
+
+  const snapshot = snapshotOverride ?? loadDiskSnapshot(baseDir);
+  const targetDataset =
+    datasetId !== undefined ? loadDatasetFileFromDisk(baseDir, datasetId) : null;
+  const otherDatasets =
+    datasetId !== undefined
+      ? discoverBackendDatasetsFromDisk(baseDir, { excludeDatasetId: datasetId })
+      : discoverBackendDatasetsFromDisk(baseDir);
+
+  let validationOptions: ValidateImportOptions = {};
+  if (target === 'bundle') {
+    if (datasetId !== undefined && targetDataset) {
+      validationOptions = {
+        existingPolities: mergeByKey(
+          otherDatasets.mergedBundle.polities,
+          mergeByKey(
+            snapshot.bundle.polities,
+            mode === 'merge' ? targetDataset.bundle.polities : [],
+            (p) => p.id,
+          ),
+          (p) => p.id,
+        ),
+        existingTerritories: mergeByKey(
+          otherDatasets.mergedBundle.territories,
+          mergeByKey(
+            snapshot.bundle.territories,
+            mode === 'merge' ? targetDataset.bundle.territories : [],
+            (t) => t.id,
+          ),
+          (t) => t.id,
+        ),
+      };
+    } else {
+      validationOptions = {
+        existingPolities: mergeByKey(
+          otherDatasets.mergedBundle.polities,
+          mode === 'merge' ? snapshot.bundle.polities : [],
+          (p) => p.id,
+        ),
+        existingTerritories: mergeByKey(
+          otherDatasets.mergedBundle.territories,
+          mode === 'merge' ? snapshot.bundle.territories : [],
+          (t) => t.id,
+        ),
+      };
+    }
+  }
+
+  const validation = validateImportPayload(cleanedPayload, target, validationOptions);
   if (!validation.valid) {
     return {
       ok: false,
@@ -591,17 +755,18 @@ export function prepareLocalImportPlan(params: {
     };
   }
 
-  const snapshot = snapshotOverride ?? loadDiskSnapshot(baseDir);
   const norm = validation.normalized;
 
   const targetRelativeFile =
-    target === 'books'
-      ? 'data/booklists/books.json'
-      : target === 'events'
-        ? 'data/events/custom_events.json'
-        : target === 'prompts'
-          ? 'data/prompts/system_prompt.json'
-          : 'data/imports/atlas_bundle.json';
+    datasetId !== undefined
+      ? `data/datasets/${datasetId}.json`
+      : target === 'books'
+        ? 'data/booklists/books.json'
+        : target === 'events'
+          ? 'data/events/custom_events.json'
+          : target === 'prompts'
+            ? 'data/prompts/system_prompt.json'
+            : 'data/imports/atlas_bundle.json';
 
   const activeCollections: BundleCollectionKey[] =
     target === 'books'
@@ -614,11 +779,13 @@ export function prepareLocalImportPlan(params: {
 
   const collections: CollectionUpsertDiff[] = activeCollections.map((col) => {
     const existingArr =
-      target === 'books'
-        ? snapshot.books
-        : target === 'events'
-          ? snapshot.customEvents
-          : (snapshot.bundle[col] as any[]);
+      datasetId !== undefined && targetDataset
+        ? (targetDataset.bundle[col] as any[])
+        : target === 'books'
+          ? snapshot.books
+          : target === 'events'
+            ? snapshot.customEvents
+            : (snapshot.bundle[col] as any[]);
     const incomingArr = norm[col] as any[];
     return computeSingleCollectionDiff(col, existingArr, incomingArr, mode);
   });
@@ -701,6 +868,8 @@ export function prepareLocalImportPlan(params: {
     plan: {
       target,
       mode,
+      ...(datasetId !== undefined ? { datasetId } : {}),
+      ...(datasetMeta ? { datasetMeta } : {}),
       targetRelativeFile,
       normalizedBundle: norm,
       payloadToCommit,
@@ -818,15 +987,26 @@ export function buildAutoCommitMessage(plan: BundleUpsertPlan): string {
 export function commitLocalImportPlan(params: {
   baseDir: string;
   plan: BundleUpsertPlan;
-}): ImportExecutionResult {
+}): ImportExecutionResult & { regeneratedIndexPath?: string } {
   const { baseDir, plan } = params;
-  return importDataToDisk({
+  const res = importDataToDisk({
     baseDir,
     payload: plan.payloadToCommit,
     target: plan.target,
     mode: plan.mode,
     dryRun: false,
+    ...(plan.datasetId !== undefined ? { datasetId: plan.datasetId } : {}),
+    ...(plan.datasetMeta ? { datasetMeta: plan.datasetMeta } : {}),
   });
+
+  if (res.ok && plan.datasetId !== undefined && fs.existsSync(path.join(baseDir, 'src', 'shared'))) {
+    const idxRes = generateDatasetIndex(baseDir);
+    return {
+      ...res,
+      regeneratedIndexPath: path.relative(baseDir, idxRes.outputPath),
+    };
+  }
+  return res;
 }
 
 export interface GitCommitOutcome {
@@ -840,9 +1020,14 @@ export interface GitCommitOutcome {
 export function executeGitCommitForImport(params: {
   cwd: string;
   writtenRelativeFile: string;
+  extraRelativeFiles?: string[];
   commitMessage: string;
 }): GitCommitOutcome {
-  const { cwd, writtenRelativeFile, commitMessage } = params;
+  const { cwd, writtenRelativeFile, extraRelativeFiles = [], commitMessage } = params;
+  const filesToStage = [
+    writtenRelativeFile,
+    ...extraRelativeFiles.filter((f) => f && f !== writtenRelativeFile),
+  ];
   try {
     execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
       cwd,
@@ -858,14 +1043,14 @@ export function executeGitCommitForImport(params: {
   }
 
   try {
-    execFileSync('git', ['add', '--', writtenRelativeFile], {
+    execFileSync('git', ['add', '--', ...filesToStage], {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
     const stagedStatus = execFileSync(
       'git',
-      ['status', '--porcelain', '--', writtenRelativeFile],
+      ['status', '--porcelain', '--', ...filesToStage],
       { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     ).trim();
 
@@ -874,11 +1059,11 @@ export function executeGitCommitForImport(params: {
         ok: true,
         committed: false,
         commitMessage,
-        summary: `${writtenRelativeFile} 内容与当前 Git HEAD 完全一致，无需创建空提交。`,
+        summary: `${filesToStage.join(', ')} 内容与当前 Git HEAD 完全一致，无需创建空提交。`,
       };
     }
 
-    execFileSync('git', ['commit', '-m', commitMessage, '--', writtenRelativeFile], {
+    execFileSync('git', ['commit', '-m', commitMessage, '--', ...filesToStage], {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

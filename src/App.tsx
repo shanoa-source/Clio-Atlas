@@ -9,10 +9,10 @@ import { LegalPage } from './components/LegalPage';
 import { OfficialHomePage } from './components/OfficialHomePage';
 import { RegionOverviewChatSidebar } from './components/RegionOverviewChatSidebar';
 import { MapLibreGlobeStage } from './map/MapLibreGlobeStage';
+import { ensureDataShardsForYear } from './services/dataShardClient';
 import { useOsmResolvedTerritories } from './services/osmBoundaryService';
 import {
   AtlasDatasetPreset,
-  getRuntimeImportedBundle,
   setBackendDatasetsBundle,
   setRuntimeImportedBundle,
   subscribeAtlasDataLayer,
@@ -166,18 +166,15 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Entry Boot Sequence: stays active until fine-grained OSM territory parcels are loaded & rendered on the 3D Globe
+  // Entry Boot Sequence: stays active until PMTiles parcels (or offline fallback) are rendered on the 3D Globe
   const [bootDismissed, setBootDismissed] = useState<boolean>(() => shouldBypassBootOverlay());
   const [mapStyleReady, setMapStyleReady] = useState<boolean>(false);
   const [parcelsRendered, setParcelsRendered] = useState<boolean>(false);
   const [minBootElapsed, setMinBootElapsed] = useState<boolean>(false);
 
-  const hasRuntimeCustomGeo = Boolean(
-    getRuntimeImportedBundle()?.territories?.length ||
-      getRuntimeImportedBundle()?.polities?.length,
-  );
+  // PMTiles base never degrades on hot-reload; boot loader does not block on full client-side OSM fetches
   const { loadingSnapshot: osmSnapshot } = useOsmResolvedTerritories(currentYear, {
-    enabled: hasRuntimeCustomGeo,
+    enabled: false,
   });
 
   // Minimum optical calibration settle (420ms) + airgapped failsafe timeout (8500ms)
@@ -246,11 +243,19 @@ export default function App() {
     });
   }, [currentYear]);
 
-  // Load all backend-detected datasets (`datasetsBundle`), runtime `bundle`, and `customEvents` uniformly
+  // Lazy-load `/data/index.json` + current year's epoch shard & prefetch adjacent epochs on timeline scrub
+  useEffect(() => {
+    if (!isAtlasRoute) return;
+    void ensureDataShardsForYear(currentYear, selectedRange, {
+      prefetchAdjacent: true,
+    });
+  }, [isAtlasRoute, currentYear, selectedRange]);
+
+  // Load runtime hot-reload overrides (`bundle` & `customEvents`); static datasets come lazily via `/data/epochs/*.json`
   useEffect(() => {
     if (!isAtlasRoute) return;
     let cancelled = false;
-    fetch(`/api/overview-config?lang=${encodeURIComponent(language)}`)
+    fetch(`/api/overview-config?lang=${encodeURIComponent(language)}&includeDatasets=0`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data) return;
@@ -265,7 +270,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        // Optional extension files default to built-in merged dataset layer
+        // Optional extension files default to lazy epoch shards
       });
     return () => {
       cancelled = true;

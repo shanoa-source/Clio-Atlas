@@ -9,6 +9,7 @@ import {
   validateImportPayload,
 } from '../shared/dataValidator';
 import { getBackendDetectedDatasetSummary } from '../shared/atlasDataLayer';
+import { createD1StorageAdapter } from './d1Storage';
 import {
   buildBundledInitialSnapshot,
   BUNDLED_ATLAS_SCHEMA,
@@ -35,8 +36,12 @@ function hydrateStoredSnapshot(
   const base = buildBundledInitialSnapshot(fallbackPromptTxt);
   if (!isPlainObject(raw)) return base;
 
+  const builtin = getBackendDetectedDatasetSummary().mergedBundle;
   const bundle = isPlainObject(raw.bundle)
-    ? validateImportPayload(raw.bundle, 'bundle').normalized
+    ? validateImportPayload(raw.bundle, 'bundle', {
+        existingPolities: builtin.polities,
+        existingTerritories: builtin.territories,
+      }).normalized
     : base.bundle;
   const books = Array.isArray(raw.books)
     ? validateImportPayload(raw.books, 'books').normalized.books
@@ -63,13 +68,19 @@ function hydrateStoredSnapshot(
 
 /**
  * Creates a Cloudflare Pages Edge-compatible `AtlasStorageAdapter`:
- * - When `env.ATLAS_DATA_KV` is bound, reads & persists snapshots globally in Cloudflare Workers KV.
- * - When `env.ATLAS_DATA_KV` is omitted, serves bundled `/data/*` JSON + isolate memory cleanly.
+ * 1. Primary: When `env.ATLAS_DB` (Cloudflare D1 Edge SQLite) is bound, uses composite SQL indexes
+ *    for `/api/spatial-dossier`, `/api/data/export`, AI context retrieval, and atomic transactional row-level Upserts.
+ * 2. Legacy fallback: When only `env.ATLAS_DATA_KV` is bound, reads & persists snapshots in Workers KV.
+ * 3. Preview/unbound fallback: Serves bundled `/data/*` JSON + isolate memory cleanly.
  */
 export function createEdgeStorageAdapter(
   env: EdgeEnv = {},
   options: { isolateNamespace?: string } = {},
 ): AtlasStorageAdapter {
+  if (env.ATLAS_DB) {
+    return createD1StorageAdapter(env.ATLAS_DB, env);
+  }
+
   const kv = env.ATLAS_DATA_KV;
   const fallbackPrompt =
     typeof env.CUSTOM_SYSTEM_PROMPT === 'string' ? env.CUSTOM_SYSTEM_PROMPT.trim() : '';
@@ -109,12 +120,14 @@ export function createEdgeStorageAdapter(
     dryRun: boolean;
   }) {
     const current = await getSnapshot();
+    const detected = await getDetectedDatasets();
     const { result, nextSnapshot } = applyImportMutationToSnapshot({
       snapshot: current,
       payload: params.payload,
       target: params.target,
       mode: params.mode,
       dryRun: params.dryRun,
+      existingDatasetsBundle: detected.mergedBundle,
     });
 
     if (!result.ok) {

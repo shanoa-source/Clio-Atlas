@@ -3,18 +3,39 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveOsmBoundariesOnEdge } from '../src/edge/osmEdgeService';
+import { discoverBackendDatasetsFromDisk, loadBundleFromDisk } from '../src/server/dataImportService';
+import {
+  DEFAULT_AUTO_BUCKET_SPAN_YEARS,
+  EPOCHS_CONFIG_RELATIVE_PATH,
+  loadEpochsConfig,
+  resolveEpochPartitions,
+} from '../src/server/epochPartitioner';
 import {
   compileTippecanoeOrNativePmtiles,
   VectorLayerInputSpec,
 } from '../src/server/mvtPmtilesCompiler';
+import { loadOrSyncLockedOsmGeometries } from '../src/server/osmLockStore';
+import { packDataShards } from './pack-data';
 import {
   getAllConfiguredOsmIds,
   getAllResolvedOsmTerritories,
   seedOsmGeometryCache,
 } from '../src/services/osmBoundaryService';
-import { getPolityPhases, getTerritoryRegions } from '../src/shared/atlasDataLayer';
-import { GeoJsonMultiPolygon } from '../src/types/history';
+import {
+  computePolityCompileDigest,
+  computeTerritoryCompileDigest,
+  getPolityPhases,
+  getTerritoryRegions,
+  setBackendDatasetsBundle,
+  setRuntimeImportedBundle,
+} from '../src/shared/atlasDataLayer';
+import { mergeByKey } from '../src/shared/dataValidator';
+import {
+  AtlasImportBundle,
+  GeoJsonMultiPolygon,
+  ImportedPolityRecord,
+  ImportedTerritoryRecord,
+} from '../src/types/history';
 import {
   TemporalManifest,
   TemporalManifestEpochSpec,
@@ -26,17 +47,19 @@ import {
   computeBoundaryVariantKey,
   StaticGeopoliticalCatalog,
 } from '../src/utils/polityTransitionEngine';
+import { generateDatasetIndex } from './generate-dataset-index';
+
+export {
+  DEFAULT_AUTO_BUCKET_SPAN_YEARS,
+  EPOCHS_CONFIG_RELATIVE_PATH,
+  loadEpochsConfig,
+  resolveEpochPartitions,
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const PUBLIC_TILES_DIR = path.join(ROOT_DIR, 'public', 'tiles');
 const STAGING_GEOJSONL_DIR = path.join(os.tmpdir(), 'clio-atlas-tippecanoe-staging');
-const TMP_OSM_CACHE_FILE = path.join(
-  os.tmpdir(),
-  'civilization-atlas-osm-cache',
-  'osm-boundaries-v1.json',
-);
 
 /**
  * Default Cloudflare R2 public custom domain hosting `.pmtiles` archives.
@@ -45,9 +68,7 @@ const TMP_OSM_CACHE_FILE = path.join(
  */
 export const DEFAULT_TILES_CDN_BASE_URL = 'https://tiles.clioatlas.org';
 
-export function resolveTilesPublicBaseUrl(
-  rawOverride?: string,
-): string {
+export function resolveTilesPublicBaseUrl(rawOverride?: string): string {
   const candidate =
     rawOverride !== undefined
       ? rawOverride
@@ -66,86 +87,42 @@ export function buildTileArtifactPublicUrl(
   return `${base}/${cleanFile}`;
 }
 
-const EPOCH_DEFINITIONS: Array<{
-  id: string;
-  fileName: string;
-  labelEn: string;
-  labelZh: string;
-  minYear: number;
-  maxYear: number;
-  center: [number, number, number];
-}> = [
-  {
-    id: 'bronze',
-    fileName: 'atlas_detail_bronze_z5_z9.pmtiles',
-    labelEn: 'Aegean Bronze Age (Minoan & Mycenaean)',
-    labelZh: '爱琴海青铜时代（米诺斯与迈锡尼）',
-    minYear: -1750,
-    maxYear: -1000,
-    center: [24.2, 36.8, 6],
-  },
-  {
-    id: 'classical',
-    fileName: 'atlas_detail_classical_z5_z9.pmtiles',
-    labelEn: 'Classical Greece & Delian League',
-    labelZh: '古典希腊与提洛同盟',
-    minYear: -700,
-    maxYear: -200,
-    center: [23.8, 37.9, 6],
-  },
-  {
-    id: 'roman',
-    fileName: 'atlas_detail_roman_z5_z9.pmtiles',
-    labelEn: 'Roman Principate & Mare Nostrum',
-    labelZh: '罗马元首制与地中海帝国',
-    minYear: -200,
-    maxYear: 350,
-    center: [14.5, 41.2, 6],
-  },
-];
+/**
+ * Loads and merges ALL build-time geopolitical data sources uniformly:
+ * `data/datasets/*.json` (via backend discovery) + `data/imports/atlas_bundle.json`.
+ */
+export function loadMergedBuildDataset(baseDir = ROOT_DIR): {
+  datasetIds: string[];
+  datasetsBundle: AtlasImportBundle;
+  importedBundle: AtlasImportBundle;
+  polities: ImportedPolityRecord[];
+  territories: ImportedTerritoryRecord[];
+} {
+  const detected = discoverBackendDatasetsFromDisk(baseDir);
+  const importedBundle = loadBundleFromDisk(baseDir);
+  const polities = mergeByKey(
+    detected.mergedBundle.polities,
+    importedBundle.polities,
+    (p) => p.id,
+  );
+  const territories = mergeByKey(
+    detected.mergedBundle.territories,
+    importedBundle.territories,
+    (t) => t.id,
+  );
 
-async function loadAllOsmBoundaries(): Promise<Record<string, GeoJsonMultiPolygon>> {
-  const requiredIds = getAllConfiguredOsmIds();
-  const initialMap = new Map<string, GeoJsonMultiPolygon>();
-
-  if (fs.existsSync(TMP_OSM_CACHE_FILE)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(TMP_OSM_CACHE_FILE, 'utf8')) as Record<
-        string,
-        GeoJsonMultiPolygon
-      >;
-      for (const [k, v] of Object.entries(parsed)) {
-        if (v && v.type === 'MultiPolygon' && Array.isArray(v.coordinates)) {
-          initialMap.set(k, v);
-        }
-      }
-    } catch {
-      // Ignore corrupt cache and re-resolve missing IDs
-    }
-  }
-
-  const missing = requiredIds.filter((id) => !initialMap.has(id));
-  if (missing.length > 0) {
-    console.log(`[tiles:build] Fetching ${missing.length} missing OSM boundary relations...`);
-    const resolved = await resolveOsmBoundariesOnEdge(requiredIds, {}, { initialCache: initialMap });
-    const cacheDir = path.dirname(TMP_OSM_CACHE_FILE);
-    if (!fs.existsSync(cacheDir)) {
-      fs.mkdirSync(cacheDir, { recursive: true });
-    }
-    fs.writeFileSync(TMP_OSM_CACHE_FILE, JSON.stringify(resolved), 'utf8');
-    return resolved;
-  }
-
-  const out: Record<string, GeoJsonMultiPolygon> = {};
-  for (const [k, v] of initialMap.entries()) {
-    out[k] = v;
-  }
-  return out;
+  return {
+    datasetIds: detected.datasetIds,
+    datasetsBundle: detected.mergedBundle,
+    importedBundle,
+    polities,
+    territories,
+  };
 }
 
 function buildLayerSpecsForEpochWindow(
   catalog: StaticGeopoliticalCatalog,
-  allPolities: ReturnType<typeof getPolityPhases>,
+  allPolities: ImportedPolityRecord[],
   allTerritories: ReturnType<typeof getAllResolvedOsmTerritories>,
   minZoom: number,
   maxZoom: number,
@@ -219,7 +196,7 @@ function buildLayerSpecsForEpochWindow(
 
 function buildPiecewiseYearTransitions(
   catalog: StaticGeopoliticalCatalog,
-  allPolities: ReturnType<typeof getPolityPhases>,
+  allPolities: ImportedPolityRecord[],
   allTerritories: ReturnType<typeof getAllResolvedOsmTerritories>,
 ): TemporalManifestYearInterval[] {
   const cutPoints = new Set<number>();
@@ -259,7 +236,7 @@ function buildPiecewiseYearTransitions(
 
     if (polsAtYr.length === 0) continue;
 
-    const snap = buildGeopoliticalTargetSnapshot(polsAtYr, terrsAtYr);
+    const snap = buildGeopoliticalTargetSnapshot(polsAtYr, terrsAtYr, allPolities);
     const fills: TemporalManifestYearInterval['fills'] = [];
     const boundaries: TemporalManifestYearInterval['boundaries'] = [];
 
@@ -312,148 +289,254 @@ function buildPiecewiseYearTransitions(
 }
 
 export interface RunTilesBuildOptions {
+  baseDir?: string;
+  outputDir?: string;
   tilesBaseUrl?: string;
+  strictLock?: boolean;
+  allowUpstreamFetch?: boolean;
+  /** Optional injected OSM geometries for deterministic offline unit tests */
+  osmGeometriesOverride?: Record<string, GeoJsonMultiPolygon>;
+  /** Skip regenerating `src/shared/generatedDatasets.ts` (e.g. in temporary test directories) */
+  skipDatasetIndexSync?: boolean;
+  /** Skip packing `public/data/` epoch shards alongside PMTiles compilation */
+  skipDataPack?: boolean;
+  /** Optional public base URL override for `public/data/index.json` shard URLs */
+  dataBaseUrl?: string;
 }
 
 export async function runTilesBuild(
   options: RunTilesBuildOptions = {},
 ): Promise<TemporalManifest> {
   const t0 = performance.now();
+  const baseDir = options.baseDir ?? ROOT_DIR;
+  const outputTilesDir = options.outputDir ?? path.join(baseDir, 'public', 'tiles');
   const tilesBaseUrl = resolveTilesPublicBaseUrl(options.tilesBaseUrl);
-  const osmGeoms = await loadAllOsmBoundaries();
-  seedOsmGeometryCache(osmGeoms);
 
-  const allPolities = getPolityPhases();
-  const rawTerritories = getTerritoryRegions();
-  const resolvedTerritories = getAllResolvedOsmTerritories();
-  const catalog = buildStaticGeopoliticalCatalog(allPolities, resolvedTerritories);
-
-  if (!fs.existsSync(PUBLIC_TILES_DIR)) {
-    fs.mkdirSync(PUBLIC_TILES_DIR, { recursive: true });
+  if (!options.skipDatasetIndexSync && fs.existsSync(path.join(baseDir, 'src', 'shared'))) {
+    generateDatasetIndex(baseDir);
   }
 
-  // 1. Compile Global Macro Overview Archive (`Z0–Z4`, all epochs)
-  const macroFileName = 'atlas_macro_z0_z4.pmtiles';
-  const macroResult = compileTippecanoeOrNativePmtiles({
-    archiveName: 'clio-atlas-macro-z0-z4',
-    description: 'Clio Atlas All-Epoch Global Macro Spatio-Temporal Tiles (Z0-Z4)',
-    minZoom: 0,
-    maxZoom: 4,
-    center: [23.8, 37.6, 3],
-    layers: buildLayerSpecsForEpochWindow(catalog, allPolities, resolvedTerritories, 0, 4),
-    outputPmtilesPath: path.join(PUBLIC_TILES_DIR, macroFileName),
-    stagingGeojsonlPath: path.join(STAGING_GEOJSONL_DIR, 'atlas_macro_z0_z4.geojsonl'),
-  });
+  // 1. Unified build-time merge: `data/datasets/*.json` + `data/imports/atlas_bundle.json`
+  const mergedBuild = loadMergedBuildDataset(baseDir);
+  const useCustomBaseDir = path.resolve(baseDir) !== path.resolve(ROOT_DIR);
+  const prevBackendHydrated = !useCustomBaseDir;
 
-  // 2. Compile Epoch-Partitioned High-Precision Detail Archives (`Z5–Z9`)
-  const detailEpochs: TemporalManifestEpochSpec[] = [];
-  for (const ep of EPOCH_DEFINITIONS) {
-    const epLayers = buildLayerSpecsForEpochWindow(
-      catalog,
-      allPolities,
-      resolvedTerritories,
-      5,
-      9,
-      [ep.minYear, ep.maxYear],
-    );
-    const epRes = compileTippecanoeOrNativePmtiles({
-      archiveName: `clio-atlas-detail-${ep.id}-z5-z9`,
-      description: `${ep.labelEn} High-Precision Seam-Dissolved Vector Tiles (Z5-Z9)`,
-      minZoom: 5,
-      maxZoom: 9,
-      center: ep.center,
-      layers: epLayers,
-      outputPmtilesPath: path.join(PUBLIC_TILES_DIR, ep.fileName),
-      stagingGeojsonlPath: path.join(
-        STAGING_GEOJSONL_DIR,
-        `atlas_detail_${ep.id}_z5_z9.geojsonl`,
-      ),
-    });
-    detailEpochs.push({
-      id: ep.id,
-      url: buildTileArtifactPublicUrl(ep.fileName, tilesBaseUrl),
-      labelEn: ep.labelEn,
-      labelZh: ep.labelZh,
-      minYear: ep.minYear,
-      maxYear: ep.maxYear,
-      minZoom: 5,
-      maxZoom: 9,
-    });
-    console.log(
-      `[tiles:build] ${ep.fileName} (${epRes.compiler}) -> ${(epRes.byteLength / 1024).toFixed(1)} KB`,
-    );
-  }
+  // Hydrate unified data layer cleanly so downstream resolvers see the exact merged universe
+  setBackendDatasetsBundle(mergedBuild.datasetsBundle);
+  setRuntimeImportedBundle(mergedBuild.importedBundle);
 
-  // 3. Emit Lightweight Temporal Manifest (`temporal_manifest.json`)
-  const unboundedKeys = new Set<string>([
-    ...catalog.unboundedGlazeFidsByCohort.keys(),
-    ...catalog.unboundedFieldFidsByCohort.keys(),
-  ]);
+  try {
+    const allPolities = useCustomBaseDir ? mergedBuild.polities : getPolityPhases();
+    const rawTerritories = useCustomBaseDir ? mergedBuild.territories : getTerritoryRegions();
 
-  const manifest: TemporalManifest = {
-    schemaVersion: '1.0.0',
-    generatedAt: new Date().toISOString(),
-    compiler: macroResult.compiler,
-    catalogSig: catalog.catalogSig,
-    macroArchive: {
-      id: 'macro',
-      url: buildTileArtifactPublicUrl(macroFileName, tilesBaseUrl),
+    const requiredOsmIds = getAllConfiguredOsmIds(rawTerritories);
+    const adminLevelByOsmId = new Map<string, number>();
+    for (const t of rawTerritories) {
+      if (typeof t.adminLevel === 'number') {
+        for (const oid of t.osmIds) {
+          if (!adminLevelByOsmId.has(oid)) adminLevelByOsmId.set(oid, t.adminLevel);
+        }
+      }
+    }
+
+    let osmGeoms: Record<string, GeoJsonMultiPolygon>;
+    if (options.osmGeometriesOverride) {
+      osmGeoms = options.osmGeometriesOverride;
+    } else {
+      const lockRes = await loadOrSyncLockedOsmGeometries({
+        baseDir,
+        requiredIds: requiredOsmIds,
+        strictLock: options.strictLock ?? false,
+        allowUpstreamFetch: options.allowUpstreamFetch ?? true,
+        persistUpdates: true,
+        adminLevelByOsmId,
+      });
+      osmGeoms = lockRes.geometries;
+      if (lockRes.stats.driftWarnings.length > 0) {
+        console.warn(
+          `[tiles:build] OSM lock drift warnings: ${lockRes.stats.driftWarnings.map((d) => d.osmId).join(', ')}`,
+        );
+      }
+    }
+
+    seedOsmGeometryCache(osmGeoms);
+
+    // Resolve OSM territories strictly matching `rawTerritories`
+    const resolvedAll = getAllResolvedOsmTerritories();
+    const rawTerrIdSet = new Set(rawTerritories.map((t) => t.id));
+    const resolvedTerritories = resolvedAll.filter((rt) => rawTerrIdSet.has(rt.id));
+
+    const catalog = buildStaticGeopoliticalCatalog(allPolities, resolvedTerritories);
+    const epochsConfig = loadEpochsConfig(baseDir);
+    const epochPartitions = resolveEpochPartitions(allPolities, rawTerritories, epochsConfig);
+
+    if (!fs.existsSync(outputTilesDir)) {
+      fs.mkdirSync(outputTilesDir, { recursive: true });
+    }
+
+    // 2. Compile Global Macro Overview Archive (`Z0–Z4`, all epochs)
+    const macroFileName = 'atlas_macro_z0_z4.pmtiles';
+    const macroResult = compileTippecanoeOrNativePmtiles({
+      archiveName: 'clio-atlas-macro-z0-z4',
+      description: 'Clio Atlas All-Epoch Global Macro Spatio-Temporal Tiles (Z0-Z4)',
       minZoom: 0,
       maxZoom: 4,
-    },
-    detailEpochs,
-    territories: rawTerritories.map((r) => {
-      const resolved = resolvedTerritories.find((rt) => rt.id === r.id);
-      return {
-        id: r.id,
-        polityId: r.polityId,
-        nameZh: r.nameZh,
-        nameI18n: r.nameI18n,
-        validFrom: r.validFrom,
-        validTo: r.validTo,
-        tier: r.tier,
-        approxBBox: resolved?.approxBBox ?? r.approxBBox,
-      };
-    }),
-    fillCatalog: catalog.demarcatedFillFC.features.map((f) => {
-      const rawT = rawTerritories.find((r) => r.id === f.properties.id);
-      return {
-        fid: f.id,
-        id: f.properties.id,
-        polityId: rawT?.polityId,
-        nameZh: f.properties.nameZh,
-        tier: f.properties.tier,
-        fillColor: f.properties.fillColor,
-      };
-    }),
-    boundaryCatalog: catalog.demarcatedBoundaryFC.features.map((b) => ({
-      fid: b.id,
-      bKey: b.properties.bKey,
-      id: b.properties.id,
-      isCore: b.properties.isCore,
-      borderColor: b.properties.borderColor,
-    })),
-    unboundedCatalog: Array.from(unboundedKeys).map((cohortKey) => ({
-      cohortKey,
-      glazeFids: catalog.unboundedGlazeFidsByCohort.get(cohortKey) ?? [],
-      fieldFids: catalog.unboundedFieldFidsByCohort.get(cohortKey) ?? [],
-    })),
-    yearTransitions: buildPiecewiseYearTransitions(catalog, allPolities, resolvedTerritories),
-  };
+      center: [23.8, 37.6, 3],
+      layers: buildLayerSpecsForEpochWindow(catalog, allPolities, resolvedTerritories, 0, 4),
+      outputPmtilesPath: path.join(outputTilesDir, macroFileName),
+      stagingGeojsonlPath: path.join(STAGING_GEOJSONL_DIR, 'atlas_macro_z0_z4.geojsonl'),
+    });
 
-  const manifestPath = path.join(PUBLIC_TILES_DIR, 'temporal_manifest.json');
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest), 'utf8');
+    // 3. Compile Configured + Auto-Bucketed High-Precision Detail Archives (`Z5–Z9`)
+    const detailEpochs: TemporalManifestEpochSpec[] = [];
+    for (const ep of epochPartitions) {
+      const epLayers = buildLayerSpecsForEpochWindow(
+        catalog,
+        allPolities,
+        resolvedTerritories,
+        5,
+        9,
+        [ep.minYear, ep.maxYear],
+      );
+      const epRes = compileTippecanoeOrNativePmtiles({
+        archiveName: `clio-atlas-detail-${ep.id}-z5-z9`,
+        description: `${ep.labelEn} High-Precision Seam-Dissolved Vector Tiles (Z5-Z9)`,
+        minZoom: 5,
+        maxZoom: 9,
+        center: ep.center,
+        layers: epLayers,
+        outputPmtilesPath: path.join(outputTilesDir, ep.fileName),
+        stagingGeojsonlPath: path.join(
+          STAGING_GEOJSONL_DIR,
+          `atlas_detail_${ep.id}_z5_z9.geojsonl`,
+        ),
+      });
+      detailEpochs.push({
+        id: ep.id,
+        url: buildTileArtifactPublicUrl(ep.fileName, tilesBaseUrl),
+        labelEn: ep.labelEn,
+        labelZh: ep.labelZh,
+        minYear: ep.minYear,
+        maxYear: ep.maxYear,
+        minZoom: 5,
+        maxZoom: 9,
+      });
+      console.log(
+        `[tiles:build] ${ep.fileName} (${epRes.compiler}) -> ${(epRes.byteLength / 1024).toFixed(1)} KB`,
+      );
+    }
 
-  const elapsedMs = Math.round(performance.now() - t0);
-  console.log(
-    `[tiles:build] Completed in ${elapsedMs}ms (CDN prefix: ${tilesBaseUrl}): ${macroFileName} (${(
-      macroResult.byteLength / 1024
-    ).toFixed(1)} KB), ${detailEpochs.length} detail archives, temporal_manifest.json (${(
-      fs.statSync(manifestPath).size / 1024
-    ).toFixed(1)} KB, ${manifest.yearTransitions.length} intervals)`,
-  );
+    // 4. Emit Lightweight Temporal Manifest (`temporal_manifest.json`) with compiled digests
+    const unboundedKeys = new Set<string>([
+      ...catalog.unboundedGlazeFidsByCohort.keys(),
+      ...catalog.unboundedFieldFidsByCohort.keys(),
+    ]);
 
-  return manifest;
+    const compiledTerritoryIds = resolvedTerritories
+      .map((rt) => rt.id)
+      .sort((a, b) => a.localeCompare(b));
+    const compiledPolityIds = allPolities.map((p) => p.id).sort((a, b) => a.localeCompare(b));
+
+    const territoryDigests: Record<string, string> = {};
+    for (const r of rawTerritories) {
+      if (resolvedTerritories.some((rt) => rt.id === r.id)) {
+        territoryDigests[r.id] = computeTerritoryCompileDigest(r);
+      }
+    }
+    const polityDigests: Record<string, string> = {};
+    for (const p of allPolities) {
+      polityDigests[p.id] = computePolityCompileDigest(p);
+    }
+
+    const manifest: TemporalManifest = {
+      schemaVersion: '1.0.0',
+      generatedAt: new Date().toISOString(),
+      compiler: macroResult.compiler,
+      catalogSig: catalog.catalogSig,
+      compiledTerritoryIds,
+      compiledPolityIds,
+      territoryDigests,
+      polityDigests,
+      macroArchive: {
+        id: 'macro',
+        url: buildTileArtifactPublicUrl(macroFileName, tilesBaseUrl),
+        minZoom: 0,
+        maxZoom: 4,
+      },
+      detailEpochs,
+      territories: rawTerritories.map((r) => {
+        const resolved = resolvedTerritories.find((rt) => rt.id === r.id);
+        return {
+          id: r.id,
+          polityId: r.polityId,
+          nameZh: r.nameZh,
+          nameI18n: r.nameI18n,
+          validFrom: r.validFrom,
+          validTo: r.validTo,
+          tier: r.tier,
+          approxBBox: resolved?.approxBBox ?? r.approxBBox,
+        };
+      }),
+      fillCatalog: catalog.demarcatedFillFC.features.map((f) => {
+        const rawT = rawTerritories.find((r) => r.id === f.properties.id);
+        return {
+          fid: f.id,
+          id: f.properties.id,
+          polityId: rawT?.polityId,
+          nameZh: f.properties.nameZh,
+          tier: f.properties.tier,
+          fillColor: f.properties.fillColor,
+        };
+      }),
+      boundaryCatalog: catalog.demarcatedBoundaryFC.features.map((b) => ({
+        fid: b.id,
+        bKey: b.properties.bKey,
+        id: b.properties.id,
+        isCore: b.properties.isCore,
+        borderColor: b.properties.borderColor,
+      })),
+      unboundedCatalog: Array.from(unboundedKeys).map((cohortKey) => ({
+        cohortKey,
+        glazeFids: catalog.unboundedGlazeFidsByCohort.get(cohortKey) ?? [],
+        fieldFids: catalog.unboundedFieldFidsByCohort.get(cohortKey) ?? [],
+      })),
+      yearTransitions: buildPiecewiseYearTransitions(catalog, allPolities, resolvedTerritories),
+    };
+
+    const manifestPath = path.join(outputTilesDir, 'temporal_manifest.json');
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest), 'utf8');
+
+    // 5. Pack epoch-sharded business attribute JSONs (`public/data/index.json` + `epochs/*.json`)
+    if (!options.skipDataPack) {
+      const dataOutDir = path.join(path.dirname(outputTilesDir), 'data');
+      const packRes = packDataShards({
+        baseDir,
+        outputDir: dataOutDir,
+        dataBaseUrl: options.dataBaseUrl,
+      });
+      console.log(
+        `[tiles:build] Packed data shards -> ${path.relative(baseDir, packRes.indexPath)} (${(
+          packRes.indexByteLength / 1024
+        ).toFixed(2)} KB, ${packRes.index.epochs.length} epochs)`,
+      );
+    }
+
+    const elapsedMs = Math.round(performance.now() - t0);
+    console.log(
+      `[tiles:build] Completed in ${elapsedMs}ms (datasets: [${mergedBuild.datasetIds.join(', ')}] + atlas_bundle, CDN prefix: ${tilesBaseUrl}): ${macroFileName} (${(
+        macroResult.byteLength / 1024
+      ).toFixed(1)} KB), ${detailEpochs.length} detail archives, temporal_manifest.json (${(
+        fs.statSync(manifestPath).size / 1024
+      ).toFixed(1)} KB, ${manifest.yearTransitions.length} intervals)`,
+    );
+
+    return manifest;
+  } finally {
+    if (!prevBackendHydrated || useCustomBaseDir) {
+      setBackendDatasetsBundle(null);
+      setRuntimeImportedBundle(null);
+    }
+  }
 }
 
 const isMain =

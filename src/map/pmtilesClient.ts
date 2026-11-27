@@ -1,9 +1,156 @@
 import * as maplibregl from 'maplibre-gl';
 import { PMTiles, Protocol, SharedPromiseCache } from 'pmtiles';
 import {
+  computePolityCompileDigest,
+  computeTerritoryCompileDigest,
+} from '../shared/atlasDataLayer';
+import {
+  ImportedPolityRecord,
+  ImportedTerritoryRecord,
+} from '../types/history';
+import {
   TemporalManifest,
   TemporalManifestEpochSpec,
 } from '../types/pmtilesManifest';
+
+export interface IncrementalOverlayDelta {
+  hasUncompiledGeo: boolean;
+  deltaTerritories: ImportedTerritoryRecord[];
+  deltaPolities: ImportedPolityRecord[];
+  deltaTerritoryIds: string[];
+  deltaOsmIds: string[];
+  /** Territory IDs already present in PMTiles whose base fill/border should be suppressed because the overlay renders an updated version */
+  supersededTerritoryIds: string[];
+}
+
+function extractCompiledPolityIdsFromManifest(manifest: TemporalManifest): Set<string> {
+  if (Array.isArray(manifest.compiledPolityIds) && manifest.compiledPolityIds.length > 0) {
+    return new Set(manifest.compiledPolityIds);
+  }
+  // Backward compatibility with legacy manifests lacking `compiledPolityIds`: parse polity IDs from `catalogSig`
+  const out = new Set<string>();
+  const polityPart = (manifest.catalogSig || '').split('###')[0] || '';
+  for (const entry of polityPart.split(',')) {
+    const id = entry.split(':')[0]?.trim();
+    if (id) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * Computes the minimal incremental hot-reload overlay delta relative to a pre-compiled `TemporalManifest`:
+ * - Compiled & unmodified records remain 100% on the high-speed Two-Tier PMTiles base.
+ * - Only newly added or digest-modified territories/polities are routed to the lightweight GeoJSON overlay.
+ */
+export function computeUncompiledOverlayDelta(
+  manifest: TemporalManifest | null,
+  allPolities: ImportedPolityRecord[],
+  allTerritories: ImportedTerritoryRecord[],
+): IncrementalOverlayDelta {
+  if (!manifest) {
+    return {
+      hasUncompiledGeo: false,
+      deltaTerritories: [],
+      deltaPolities: [],
+      deltaTerritoryIds: [],
+      deltaOsmIds: [],
+      supersededTerritoryIds: [],
+    };
+  }
+
+  const compiledTerritoryIds = new Set<string>(
+    Array.isArray(manifest.compiledTerritoryIds) && manifest.compiledTerritoryIds.length > 0
+      ? manifest.compiledTerritoryIds
+      : manifest.territories.map((t) => t.id),
+  );
+  const compiledPolityIds = extractCompiledPolityIdsFromManifest(manifest);
+  const territoryDigests = manifest.territoryDigests;
+  const polityDigests = manifest.polityDigests;
+
+  const polityById = new Map<string, ImportedPolityRecord>();
+  for (const p of allPolities) {
+    polityById.set(p.id, p);
+  }
+
+  const dirtyPolityIds = new Set<string>();
+  const dirtyPolityGroups = new Set<string>();
+  for (const p of allPolities) {
+    const inManifest = compiledPolityIds.has(p.id);
+    const digestChanged = Boolean(
+      inManifest &&
+        polityDigests &&
+        typeof polityDigests[p.id] === 'string' &&
+        polityDigests[p.id] !== computePolityCompileDigest(p),
+    );
+    if (!inManifest || digestChanged) {
+      dirtyPolityIds.add(p.id);
+      if (p.polityGroupId) {
+        dirtyPolityGroups.add(p.polityGroupId);
+      }
+    }
+  }
+
+  const deltaTerritories: ImportedTerritoryRecord[] = [];
+  const supersededTerritoryIds: string[] = [];
+  const referencedPolityIds = new Set<string>();
+  const referencedPolityGroups = new Set<string>();
+
+  for (const t of allTerritories) {
+    const inManifest = compiledTerritoryIds.has(t.id);
+    const digestChanged = Boolean(
+      inManifest &&
+        territoryDigests &&
+        typeof territoryDigests[t.id] === 'string' &&
+        territoryDigests[t.id] !== computeTerritoryCompileDigest(t),
+    );
+    const refPol = t.polityId ? polityById.get(t.polityId) : undefined;
+    const polityChanged =
+      (t.polityId ? dirtyPolityIds.has(t.polityId) : false) ||
+      Boolean(refPol?.polityGroupId && dirtyPolityGroups.has(refPol.polityGroupId));
+
+    if (!inManifest || digestChanged || polityChanged) {
+      deltaTerritories.push(t);
+      if (inManifest) {
+        supersededTerritoryIds.push(t.id);
+      }
+      if (t.polityId) {
+        referencedPolityIds.add(t.polityId);
+      }
+      if (refPol?.polityGroupId) {
+        referencedPolityGroups.add(refPol.polityGroupId);
+      }
+    }
+  }
+
+  const deltaPolities = allPolities.filter(
+    (p) =>
+      dirtyPolityIds.has(p.id) ||
+      referencedPolityIds.has(p.id) ||
+      Boolean(p.polityGroupId && referencedPolityGroups.has(p.polityGroupId)),
+  );
+
+  const deltaOsmIdSet = new Set<string>();
+  for (const t of deltaTerritories) {
+    for (const oid of t.osmIds) {
+      if (/^[RW]\d+$/.test(oid)) {
+        deltaOsmIdSet.add(oid);
+      }
+    }
+  }
+
+  const hasUncompiledGeo =
+    deltaTerritories.length > 0 ||
+    deltaPolities.some((p) => p.boundaryMode === 'unbounded' && dirtyPolityIds.has(p.id));
+
+  return {
+    hasUncompiledGeo,
+    deltaTerritories,
+    deltaPolities,
+    deltaTerritoryIds: deltaTerritories.map((t) => t.id),
+    deltaOsmIds: Array.from(deltaOsmIdSet),
+    supersededTerritoryIds,
+  };
+}
 
 let sharedProtocol: Protocol | null = null;
 let sharedCache: SharedPromiseCache | null = null;

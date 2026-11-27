@@ -47,22 +47,22 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
     navDeployment: '边缘部署',
     navPrivacy: 'Privacy Policy',
     launchCta: '进入三维地图',
-    heroMeta: 'Hosted on Cloudflare Pages & Workers · R2 Vector Tile CDN',
+    heroMeta: 'Hosted on Cloudflare Pages & Workers · R2 PMTiles + D1 Spatial SQL',
     projectName: 'Clio-Atlas · 全球历史时空地理平台',
-    slogan: '基于双层 PMTiles 边缘切片与 60 FPS 双频时间引擎的多文明连续时空交互系统。',
+    slogan: '基于双层 R2 PMTiles 切片、纪元分片懒加载、Cloudflare D1 索引与 60 FPS 双频引擎的多文明时空系统。',
     overviewHeading: '项目与架构概览',
     overviewParagraphs: [
       'Clio Atlas 是一套面向历史地理与数字人文的全栈交互时空 GIS 平台，在剥离现代国界与路网干扰的纯净三维地球/二维地图上，以 1 年精度同步呈现政权疆域、历史旗帜、人口密度、夜间光强、公海航道、原典物种、伤亡浩劫与太阳系深空轨道。',
-      '系统采用「离线拓扑消缝切片 + 边缘按需流式读取 + GPU 状态驱动」架构：OpenStreetMap 真实政区经离线消缝压制为双层 PMTiles 归档（Z0–Z4 全球宏观包 + Z5–Z9 分纪元详图包），托管于 Cloudflare R2（tiles.clioatlas.org）并通过 HTTP 206 Range 按需拉取；前端由双频 TimelineStore 与 MapLibre GPU setFeatureState 驱动，时间轴高频滑动零组件重绘。',
+      '系统采用「离线拓扑消缝切片 + 业务属性纪元分片懒加载 + Cloudflare D1 边缘 SQL 索引 + GPU 状态驱动」架构：OSM 真实政区经 SHA-256 锁定仓与离线消缝压制为双层 PMTiles（Z0–Z4 宏观包 + 可配置/500 年自动分桶 Z5–Z9 纪元包）并托管于 Cloudflare R2；业务属性按纪元打包为 < 10 KB 的 index.json 与 epochs/*.json，前端主包零嵌入历史数据集；热更与空间检索由 Cloudflare D1 复合时间/空间索引与原子行级 Upsert 承载。',
     ],
     metrics: [
       { value: '1', unit: 'yr / tick', label: '单年精度连续时间轴（自动跳过公元 0 年）' },
-      { value: 'Z0–Z9', unit: 'PMTiles', label: 'Cloudflare R2 双层时空矢量切片金字塔' },
-      { value: '60', unit: 'FPS', label: '双频 TimelineStore + GPU 驱动，零整球重渲染' },
-      { value: '3', unit: 'languages', label: '中 / 英 / 德三语界面与流式 Gemini 空间分析' },
+      { value: '< 10 KB', unit: 'Shard Index', label: '纪元分片懒加载 + R2 双层 Z0–Z9 PMTiles 切片' },
+      { value: '60', unit: 'FPS', label: '双频 TimelineStore + GPU 驱动，增量热更零退化' },
+      { value: 'D1 SQL', unit: 'Edge Index', label: 'Cloudflare D1 时间+空间复合索引与三语 Gemini SSE' },
     ],
     featuresHeading: '核心时空交互能力',
-    featuresSub: '平台已上线的核心时空交互、定量图层与流式智能分析能力',
+    featuresSub: '平台已上线的核心时空交互、定量图层、边缘 SQL 索引与流式智能分析能力',
     features: [
       {
         index: '01.',
@@ -71,13 +71,13 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
       },
       {
         index: '02.',
-        title: 'R2 双层 PMTiles 与 OSM 政区消缝',
-        body: '真实 OpenStreetMap 行政关系离线消融内部接缝，按 Z0–Z4 宏观包与 Z5–Z9 纪元包托管至 Cloudflare R2；支持上古无界聚落光晕及 flagId / flagSvg / flagAsset 历史旗帜。',
+        title: 'R2 双层 PMTiles、OSM 锁仓与增量热更',
+        body: '构建期统一合流专题库与热更包，支持 data/epochs.json 与 500 年自动分桶；运行期热更仅对增量要素走轻量 Overlay 叠加不降级底座，并配 SHA-256 OSM 锁仓与时空冲突护栏。',
       },
       {
         index: '03.',
-        title: '双频 60 FPS 时间轴引擎',
-        body: 'React 19 useSyncExternalStore 解耦 60Hz 瞬态 liveYear（O(log K) 时间清单检索直驱 GPU 透明度）与节流 settledYear，支持 1 年缩放、区间截取与循环播放。',
+        title: '纪元分片懒加载与 60 FPS 双频引擎',
+        body: 'data:pack 编译 < 10 KB 全局索引与分纪元 JSON，前端主包零数据集体积增长；启动仅拉取当前纪元并预取邻近分片，双频 TimelineStore 保持 60Hz GPU 平滑渲染。',
       },
       {
         index: '04.',
@@ -91,24 +91,24 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
       },
       {
         index: '06.',
-        title: '空间选区档案与 Gemini SSE 流式对话',
-        body: '支持框选、画圈或点选辖区，经 /api/spatial-dossier 聚合主权面积占比，并通过 /api/chat SSE 流式调用默认 Gemini 4 Hydrogen 或自定义 API / 模型通道。',
+        title: 'Cloudflare D1 空间档案与 Gemini SSE 对话',
+        body: '框选、画圈或点选辖区直连 D1 时间+bbox 复合索引计算主权占比（/api/spatial-dossier）与结构化导出，并经 /api/chat 流式调用默认 Gemini 4 Hydrogen 或自定义模型通道。',
       },
     ],
     stackHeading: '系统架构与技术栈',
-    stackSub: '围绕 MapLibre GL JS、React 19、Tippecanoe/PMTiles 与 Cloudflare 边缘网络构建',
+    stackSub: '围绕 MapLibre GL JS、React 19、PMTiles / 纪元分片与 Cloudflare 边缘栈构建',
     stackRows: [
       {
         category: '前端与双频状态层',
-        items: 'React 19 · Dual-Rate TimelineStore (useSyncExternalStore) · TypeScript · Vite · Tailwind CSS 4 · Motion',
+        items: 'React 19 · Dual-Rate TimelineStore · Lazy Epoch Data Shards (index.json + epochs/*.json) · TypeScript · Vite · Tailwind CSS 4',
       },
       {
         category: '时空渲染与矢量切片',
-        items: 'MapLibre GL JS (3D Globe & GPU setFeatureState) · PMTiles v3 (pmtiles:// HTTP 206) · Tippecanoe · Three.js · OpenStreetMap',
+        items: 'MapLibre GL JS (3D Globe & GPU setFeatureState) · PMTiles v3 (HTTP 206 + Incremental Overlay) · Tippecanoe · Three.js · OSM Lock Store',
       },
       {
-        category: '边缘计算与 R2 存储',
-        items: 'Cloudflare R2 (tiles.clioatlas.org) · Cloudflare Pages & Workers · Workers KV (ATLAS_DATA_KV · OSM_CACHE_KV)',
+        category: '边缘计算与结构化存储',
+        items: 'Cloudflare Pages & Workers · Cloudflare D1 (ATLAS_DB, Time+BBox SQL Indexes) · Cloudflare R2 (tiles.clioatlas.org) · Workers KV (OSM_CACHE_KV)',
       },
       {
         category: '空间聚合与流式 AI',
@@ -118,12 +118,12 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
     deploymentHeading: '边缘部署架构',
     deploymentTitle: 'Hosted on Cloudflare Pages / Workers',
     deploymentBody:
-      '前端静态资源托管于 Cloudflare Pages，双层 .pmtiles 矢量归档由 Cloudflare R2（https://tiles.clioatlas.org/）提供全球 HTTP 206 字节范围分发；/api/* 接口运行于 Cloudflare Pages Functions（Workers V8 隔离环境）并绑定 Workers KV 缓存。',
+      '前端静态资源与纪元属性分片托管于 Cloudflare Pages / R2，双层 .pmtiles 矢量归档由 Cloudflare R2（https://tiles.clioatlas.org/）提供 HTTP 206 字节范围分发；/api/* 接口运行于 Cloudflare Pages Functions，绑定 Cloudflare D1（ATLAS_DB）承载索引查询与事务行级 Upsert，并辅以 OSM_CACHE_KV 缓存几何。',
     deploymentSpecs: [
       { label: '应用与函数托管', value: 'Hosted on Cloudflare Pages / Workers' },
-      { label: '矢量切片对象存储', value: 'Cloudflare R2 (https://tiles.clioatlas.org/)' },
-      { label: '边缘键值缓存', value: 'Cloudflare Workers KV (ATLAS_DATA_KV · OSM_CACHE_KV)' },
-      { label: '前端路由', value: '/ 三维时空地球仪 · /intro 项目概览与隐私政策' },
+      { label: '切片与分片 CDN', value: 'Cloudflare R2 (https://tiles.clioatlas.org/) + /data/index.json' },
+      { label: '边缘数据库与缓存', value: 'Cloudflare D1 (ATLAS_DB) · Workers KV (OSM_CACHE_KV)' },
+      { label: '前端路由', value: '/ 官方主页 · /app & /atlas 三维地球 · /privacy & /terms' },
     ],
     contactHeading: '开发者与开源仓库',
     emailLabel: '开发者联系邮箱',
@@ -137,23 +137,23 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
     navDeployment: 'Deployment',
     navPrivacy: 'Privacy Policy',
     launchCta: 'Launch 3D Atlas',
-    heroMeta: 'Hosted on Cloudflare Pages & Workers · R2 Vector Tile CDN',
+    heroMeta: 'Hosted on Cloudflare Pages & Workers · R2 PMTiles + D1 Spatial SQL',
     projectName: 'Clio-Atlas · Global Historical Spatio-Temporal GIS',
     slogan:
-      'Multi-civilization spatio-temporal cartography powered by Two-Tier R2 PMTiles streaming and a 60 FPS Dual-Rate timeline engine.',
+      'Multi-civilization spatio-temporal cartography powered by Two-Tier R2 PMTiles, epoch-sharded lazy data, Cloudflare D1 indexing, and a 60 FPS Dual-Rate engine.',
     overviewHeading: 'Overview & Architecture',
     overviewParagraphs: [
       'Clio Atlas is a full-stack historical GIS platform charting polity territories, extensible flags, population density, pre-industrial night lights, land-safe sea lanes, primary-source species, mortality catastrophes, and Solar System orbits across an anachronism-free 3D Globe and 2D Map at 1-year precision.',
-      'Built on a Two-Tier PMTiles v3 pipeline, seam-dissolved OpenStreetMap geometries are compiled into a Z0–Z4 global macro archive and Z5–Z9 epoch detail archives served via HTTP 206 Byte-Range requests from Cloudflare R2 (tiles.clioatlas.org). On the client, a React 19 Dual-Rate TimelineStore drives MapLibre GPU setFeatureState transitions at 60 FPS without re-rendering the globe.',
+      'Built on a unified Two-Tier PMTiles v3 and epoch-sharded data pipeline, SHA-256 locked OpenStreetMap geometries compile into Z0–Z4 macro and configurable/500-year auto-bucketed Z5–Z9 epoch archives on Cloudflare R2 (tiles.clioatlas.org), while business attributes stream lazily via < 10 KB index.json + content-hashed epochs/*.json shards (zero dataset JSON in the main JS bundle). Edge queries and hot-reload upserts run on Cloudflare D1 (Edge SQLite) composite temporal & bounding-box indexes.',
     ],
     metrics: [
       { value: '1', unit: 'yr / tick', label: 'Single-year timeline resolution (skips astronomical Year 0)' },
-      { value: 'Z0–Z9', unit: 'PMTiles', label: 'Two-Tier vector tile pyramid on Cloudflare R2' },
-      { value: '60', unit: 'FPS', label: 'Dual-Rate TimelineStore + GPU setFeatureState scrubbing' },
-      { value: '3', unit: 'languages', label: 'Native Chinese, English & German UI + SSE Gemini AI' },
+      { value: '< 10 KB', unit: 'Shard Index', label: 'Epoch-sharded lazy data + Two-Tier Z0–Z9 PMTiles on R2' },
+      { value: '60', unit: 'FPS', label: 'Dual-Rate GPU scrubbing & non-degrading incremental overlay' },
+      { value: 'D1 SQL', unit: 'Edge Index', label: 'Composite time + bbox SQLite queries & 3-language Gemini SSE' },
     ],
     featuresHeading: 'Platform Capabilities',
-    featuresSub: 'Core cartographic, quantitative thematic, and edge-streaming intelligence capabilities',
+    featuresSub: 'Core cartographic, lazy-sharded data, edge SQL, and streaming intelligence capabilities',
     features: [
       {
         index: '01.',
@@ -162,13 +162,13 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
       },
       {
         index: '02.',
-        title: 'Two-Tier R2 PMTiles & Dissolved OSM Polities',
-        body: 'Canonical OpenStreetMap relations are seam-dissolved offline into Z0–Z4 macro and Z5–Z9 epoch archives on Cloudflare R2, supporting unbounded Bronze Age horizons and flagId / flagSvg / flagAsset banners.',
+        title: 'Two-Tier R2 PMTiles, OSM Lock Store & Incremental Overlay',
+        body: 'Unified builds merge topic datasets and runtime imports across configurable/500-year auto-bucketed epochs, backed by SHA-256 locked OSM archives, multi-civilization conflict guardrails, and non-degrading hot-reload overlays.',
       },
       {
         index: '03.',
-        title: 'Dual-Rate 60 FPS Chronometer',
-        body: 'React 19 useSyncExternalStore decouples 60 Hz imperative liveYear GPU updates (O(log K) manifest lookup) from throttled settledYear UI panels, with 1-year zoom and interval loop playback.',
+        title: 'Epoch-Sharded Lazy Data & Dual-Rate 60 FPS Chronometer',
+        body: 'data:pack decouples browser bundle size from dataset scale via < 10 KB index.json + adjacent epoch prefetching, paired with a React 19 useSyncExternalStore chronometer driving 60 Hz GPU setFeatureState updates.',
       },
       {
         index: '04.',
@@ -182,24 +182,24 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
       },
       {
         index: '06.',
-        title: 'Spatial Dossier & Streaming Gemini AI',
-        body: 'Box, circle, or territory selection computes sovereignty shares via /api/spatial-dossier and streams SSE responses via /api/chat using Gemini 4 Hydrogen or a custom API key, gateway, and model.',
+        title: 'Cloudflare D1 Spatial Dossier & Streaming Gemini AI',
+        body: 'Box, circle, or territory selection executes composite temporal + bbox SQL queries on Cloudflare D1 for /api/spatial-dossier and /api/data/export, streaming SSE responses via /api/chat with Gemini 4 Hydrogen or a custom channel.',
       },
     ],
     stackHeading: 'Architecture & Stack',
-    stackSub: 'Built around MapLibre GL JS, React 19, Tippecanoe/PMTiles, and Cloudflare Edge',
+    stackSub: 'Built around MapLibre GL JS, React 19, PMTiles/Epoch Shards, and Cloudflare Edge',
     stackRows: [
       {
         category: 'Frontend & Dual-Rate State',
-        items: 'React 19 · Dual-Rate TimelineStore (useSyncExternalStore) · TypeScript · Vite · Tailwind CSS 4 · Motion',
+        items: 'React 19 · Dual-Rate TimelineStore · Lazy Epoch Shards (index.json + epochs/*.json) · TypeScript · Vite · Tailwind CSS 4',
       },
       {
         category: 'Spatial & Vector Tile Engine',
-        items: 'MapLibre GL JS (3D Globe & GPU setFeatureState) · PMTiles v3 (pmtiles:// HTTP 206) · Tippecanoe · Three.js · OpenStreetMap',
+        items: 'MapLibre GL JS (3D Globe & GPU setFeatureState) · PMTiles v3 (HTTP 206 + Incremental Overlay) · Tippecanoe · Three.js · OSM Lock Store',
       },
       {
-        category: 'Edge Compute & R2 CDN',
-        items: 'Cloudflare R2 (tiles.clioatlas.org) · Cloudflare Pages & Workers · Workers KV (ATLAS_DATA_KV · OSM_CACHE_KV)',
+        category: 'Edge Compute, D1 & R2 CDN',
+        items: 'Cloudflare Pages & Workers · Cloudflare D1 (ATLAS_DB, Time+BBox Indexes) · Cloudflare R2 (tiles.clioatlas.org) · Workers KV (OSM_CACHE_KV)',
       },
       {
         category: 'Spatial Dossier & AI',
@@ -209,12 +209,12 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
     deploymentHeading: 'Edge Deployment',
     deploymentTitle: 'Hosted on Cloudflare Pages / Workers',
     deploymentBody:
-      'Static assets run on Cloudflare Pages, Two-Tier .pmtiles archives stream via HTTP 206 Byte-Range requests from Cloudflare R2 (https://tiles.clioatlas.org/), and /api/* endpoints execute in Cloudflare Pages Functions (Workers V8 isolates) backed by Workers KV.',
+      'Static assets and epoch-sharded JSON payloads deploy to Cloudflare Pages / R2, Two-Tier .pmtiles archives stream via HTTP 206 Byte-Range requests from Cloudflare R2 (https://tiles.clioatlas.org/), and /api/* endpoints execute in Cloudflare Pages Functions backed by Cloudflare D1 (ATLAS_DB) for indexed SQL queries and atomic row-level upserts.',
     deploymentSpecs: [
       { label: 'Edge Compute', value: 'Hosted on Cloudflare Pages / Workers' },
-      { label: 'Vector Tile CDN', value: 'Cloudflare R2 (https://tiles.clioatlas.org/)' },
-      { label: 'KV State Bindings', value: 'Cloudflare Workers KV (ATLAS_DATA_KV · OSM_CACHE_KV)' },
-      { label: 'Application Routes', value: '/ Interactive 3D Globe · /intro Overview & Privacy Policy' },
+      { label: 'Tiles & Data Shards CDN', value: 'Cloudflare R2 (https://tiles.clioatlas.org/) + /data/index.json' },
+      { label: 'Edge SQL & KV Bindings', value: 'Cloudflare D1 (ATLAS_DB) · Workers KV (OSM_CACHE_KV)' },
+      { label: 'Application Routes', value: '/ Official Home · /app & /atlas 3D Globe · /privacy & /terms' },
     ],
     contactHeading: 'Developer & Open Source',
     emailLabel: 'Developer Email',
@@ -228,23 +228,23 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
     navDeployment: 'Bereitstellung',
     navPrivacy: 'Privacy Policy',
     launchCta: '3D-Atlas starten',
-    heroMeta: 'Hosted on Cloudflare Pages & Workers · R2 Vector Tile CDN',
+    heroMeta: 'Hosted on Cloudflare Pages & Workers · R2 PMTiles + D1 Spatial SQL',
     projectName: 'Clio-Atlas · Globale Historische Raum-Zeit-GIS-Plattform',
     slogan:
-      'Kontinuierliche Raum-Zeit-Kartographie mit zweistufigem R2-PMTiles-Streaming und 60-FPS-Dual-Rate-Zeitachsen-Engine.',
+      'Kontinuierliche Raum-Zeit-Kartographie mit zweistufigem R2-PMTiles-Streaming, Epochen-Sharding, Cloudflare D1 und 60-FPS-Dual-Rate-Engine.',
     overviewHeading: 'Projekt- & Architekturüberblick',
     overviewParagraphs: [
       'Clio Atlas ist eine interaktive Full-Stack-GIS-Plattform, die Herrschaftsgebiete, historische Flaggen, Bevölkerungsdichte, vorindustrielle Lichtquellen, küstensichere Seerouten, quellenbasierte Arten, Katastrophen und Sonnensystem-Orbits mit einjähriger Präzision auf einem 3D-Globus und einer 2D-Karte vereint.',
-      'Die Architektur kombiniert offline verschmolzene OpenStreetMap-Polygone in zweistufigen PMTiles-Archiven (Z0–Z4 Makro + Z5–Z9 Epochen-Detail) auf Cloudflare R2 (tiles.clioatlas.org, HTTP 206 Byte-Range) mit einem React 19 Dual-Rate TimelineStore und MapLibre GPU setFeatureState für flüssige 60 FPS ohne Globus-Neuzeichnen.',
+      'Die Architektur verbindet SHA-256-verifizierte OpenStreetMap-Polygone in zweistufigen PMTiles-Archiven (Z0–Z4 Makro + konfigurierbare/500-Jahres-Epochen Z5–Z9 auf Cloudflare R2) mit lazy-geladenen Epochen-Shards (< 10 KB index.json + epochs/*.json ohne Datensatz-JSON im JS-Bundle) sowie Cloudflare D1 (Edge SQLite) für indizierte Raum-Zeit-Abfragen und atomare Zeilen-Upserts.',
     ],
     metrics: [
       { value: '1', unit: 'Jahr / Schritt', label: 'Einjährige Zeitauflösung (ohne astronomisches Jahr Null)' },
-      { value: 'Z0–Z9', unit: 'PMTiles', label: 'Zweistufige Vektorkachel-Pyramide auf Cloudflare R2' },
-      { value: '60', unit: 'FPS', label: 'Dual-Rate TimelineStore + GPU setFeatureState' },
-      { value: '3', unit: 'Sprachen', label: 'Chinesisch, Englisch & Deutsch inkl. SSE-Gemini-KI' },
+      { value: '< 10 KB', unit: 'Shard-Index', label: 'Epochen-Sharding + zweistufige Z0–Z9-PMTiles auf R2' },
+      { value: '60', unit: 'FPS', label: 'Dual-Rate-GPU-Scrubbing & inkrementelles Hot-Reload-Overlay' },
+      { value: 'D1 SQL', unit: 'Edge-Index', label: 'Cloudflare-D1-Zeit-/BBox-Indizes & 3-sprachige Gemini-SSE-KI' },
     ],
     featuresHeading: 'Kernfunktionen',
-    featuresSub: 'Aktuelle Kartographie-, Themenebenen- und Streaming-KI-Funktionen',
+    featuresSub: 'Aktuelle Kartographie-, Sharding-, Edge-SQL- und Streaming-KI-Funktionen',
     features: [
       {
         index: '01.',
@@ -253,13 +253,13 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
       },
       {
         index: '02.',
-        title: 'Zweistufige R2-PMTiles & OSM-Gebietsparzellen',
-        body: 'Aufgelöste OpenStreetMap-Relationen als Z0–Z4-Makro- und Z5–Z9-Epochenarchive auf Cloudflare R2, inklusive unbegrenzter Bronzezeit-Horizonte sowie flagId / flagSvg / flagAsset.',
+        title: 'R2-PMTiles, OSM-Lockfile & Inkrementelles Overlay',
+        body: 'Einheitliche Build-Pipeline mit data/epochs.json, 500-Jahres-Bucketing, SHA-256-OSM-Archiv und Raum-Zeit-Konfliktprüfung; Hot-Reloads überlagern nur neue Parzellen ohne PMTiles-Degradierung.',
       },
       {
         index: '03.',
-        title: 'Dual-Rate 60-FPS-Chronometer',
-        body: 'React 19 useSyncExternalStore trennt 60-Hz-liveYear-GPU-Updates (O(log K) Manifest-Suche) von gedrosselten settledYear-UI-Updates samt 1-Jahres-Zoom und Intervallschleife.',
+        title: 'Epochen-Sharding & Dual-Rate 60-FPS-Chronometer',
+        body: 'data:pack entkoppelt die JS-Bundle-Größe dauerhaft vom Datenvolumen (< 10 KB index.json + Nachbar-Prefetch), kombiniert mit 60-Hz-GPU-Updates via React 19 useSyncExternalStore.',
       },
       {
         index: '04.',
@@ -273,24 +273,24 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
       },
       {
         index: '06.',
-        title: 'Raumdossier & Gemini-SSE-Streaming',
-        body: 'Gebietsauswahl berechnet Souveränitätsanteile über /api/spatial-dossier und streamt KI-Analysen per /api/chat (SSE) über Gemini 4 Hydrogen oder eigenen API-/Modellkanal.',
+        title: 'Cloudflare-D1-Raumdossier & Gemini-SSE-Streaming',
+        body: 'Gebietsauswahl nutzt zusammengesetzte Zeit- und BBox-Indizes in Cloudflare D1 für /api/spatial-dossier und /api/data/export sowie SSE-Streaming via /api/chat.',
       },
     ],
     stackHeading: 'Systemarchitektur',
-    stackSub: 'Aufgebaut auf MapLibre GL JS, React 19, Tippecanoe/PMTiles und Cloudflare Edge',
+    stackSub: 'Aufgebaut auf MapLibre GL JS, React 19, PMTiles/Epochen-Shards und Cloudflare Edge',
     stackRows: [
       {
         category: 'Frontend & Dual-Rate-State',
-        items: 'React 19 · Dual-Rate TimelineStore (useSyncExternalStore) · TypeScript · Vite · Tailwind CSS 4 · Motion',
+        items: 'React 19 · Dual-Rate TimelineStore · Lazy Epoch Shards (index.json + epochs/*.json) · TypeScript · Vite · Tailwind CSS 4',
       },
       {
         category: '3D- & Vektorkachel-Engine',
-        items: 'MapLibre GL JS (3D Globe & GPU setFeatureState) · PMTiles v3 (pmtiles:// HTTP 206) · Tippecanoe · Three.js · OpenStreetMap',
+        items: 'MapLibre GL JS (3D Globe & GPU setFeatureState) · PMTiles v3 (HTTP 206 + Incremental Overlay) · Tippecanoe · Three.js · OSM Lock Store',
       },
       {
-        category: 'Edge-Laufzeit & R2-CDN',
-        items: 'Cloudflare R2 (tiles.clioatlas.org) · Cloudflare Pages & Workers · Workers KV (ATLAS_DATA_KV · OSM_CACHE_KV)',
+        category: 'Edge-Laufzeit, D1 & R2-CDN',
+        items: 'Cloudflare Pages & Workers · Cloudflare D1 (ATLAS_DB, Zeit-+BBox-Indizes) · Cloudflare R2 (tiles.clioatlas.org) · Workers KV (OSM_CACHE_KV)',
       },
       {
         category: 'Raumdossier & KI-Streaming',
@@ -300,12 +300,12 @@ const INTRO_COPY: Record<AppLanguage, IntroLocalizedCopy> = {
     deploymentHeading: 'Bereitstellung',
     deploymentTitle: 'Hosted on Cloudflare Pages / Workers',
     deploymentBody:
-      'Statische Assets laufen auf Cloudflare Pages, zweistufige .pmtiles-Archive werden per HTTP 206 Byte-Range von Cloudflare R2 (https://tiles.clioatlas.org/) geladen und /api/*-Routen laufen in Cloudflare Pages Functions mit Workers KV.',
+      'Statische Assets und Epochen-JSON-Shards laufen auf Cloudflare Pages / R2, zweistufige .pmtiles-Archive werden per HTTP 206 Byte-Range von Cloudflare R2 (https://tiles.clioatlas.org/) geladen und /api/*-Routen laufen in Cloudflare Pages Functions mit Cloudflare D1 (ATLAS_DB) und OSM_CACHE_KV.',
     deploymentSpecs: [
       { label: 'Hosting-Plattform', value: 'Hosted on Cloudflare Pages / Workers' },
-      { label: 'Vektorkachel-CDN', value: 'Cloudflare R2 (https://tiles.clioatlas.org/)' },
-      { label: 'Edge-KV-Bindungen', value: 'Cloudflare Workers KV (ATLAS_DATA_KV · OSM_CACHE_KV)' },
-      { label: 'Anwendungsrouten', value: '/ Interaktiver 3D-Globus · /intro Übersicht & Privacy Policy' },
+      { label: 'Kachel- & Daten-CDN', value: 'Cloudflare R2 (https://tiles.clioatlas.org/) + /data/index.json' },
+      { label: 'Edge-SQL & KV-Bindungen', value: 'Cloudflare D1 (ATLAS_DB) · Workers KV (OSM_CACHE_KV)' },
+      { label: 'Anwendungsrouten', value: '/ Startseite · /app & /atlas 3D-Globus · /privacy & /terms' },
     ],
     contactHeading: 'Entwicklerkontakt & Open Source',
     emailLabel: 'Entwickler-E-Mail',
@@ -653,17 +653,18 @@ export const IntroStaticPage: React.FC<IntroStaticPageProps> = ({
               stored exclusively in your browser&apos;s local storage (<code>localStorage</code>).
               When you submit an AI analysis query using a custom channel, your credentials are
               forwarded over HTTPS solely to execute that single request and are never logged,
-              cached, or persisted in Cloudflare Workers KV or server storage.
+              cached, or persisted in Cloudflare D1, Cloudflare Workers KV, or server storage.
             </p>
             <p>
               <strong className="text-slate-100">
                 3. Cartographic &amp; AI Service Requests:
               </strong>{' '}
               Basemap vector tiles are fetched from CARTO, historical <code>.pmtiles</code> vector
-              archives stream via HTTP Byte-Range requests from Cloudflare R2 (
+              archives and epoch-sharded business JSON files stream from Cloudflare R2 / Pages (
               <code>tiles.clioatlas.org</code>), administrative boundary geometries resolve from
-              OpenStreetMap / Edge cache, and AI chat prompts containing spatial context are
-              processed via the Google Gemini API.
+              OpenStreetMap / Edge cache, indexed spatial queries run on Cloudflare D1 (
+              <code>ATLAS_DB</code>), and AI chat prompts containing spatial context are processed
+              via the Google Gemini API.
             </p>
             <p>
               <strong className="text-slate-100">4. Contact:</strong> For privacy inquiries or data

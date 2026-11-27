@@ -26,6 +26,7 @@ export interface ImportCliOptions {
   baseDir: string;
   target: ImportTarget;
   mode: ImportMode;
+  datasetId?: string;
   yes: boolean;
   dryRun: boolean;
   resolveOsm: boolean;
@@ -90,6 +91,10 @@ export function parseImportCliArgs(
         };
       }
       options.target = rawTarget;
+    } else if ((arg === '--dataset' || arg === '-d') && argv[i + 1]) {
+      options.datasetId = argv[++i].trim();
+    } else if (arg.startsWith('--dataset=')) {
+      options.datasetId = arg.slice('--dataset='.length).trim();
     } else if (arg === '--mode' && argv[i + 1]) {
       const rawMode = argv[++i];
       if (rawMode !== 'merge' && rawMode !== 'replace') {
@@ -129,6 +134,13 @@ export function parseImportCliArgs(
     options.apiToken = env.ATLAS_IMPORT_TOKEN;
   }
 
+  if (options.datasetId !== undefined && options.target !== 'bundle') {
+    return {
+      ok: false,
+      error: '--dataset <id> 只能用于合入专题数据集（target=bundle），不可与 --target books|events|prompts 混用',
+    };
+  }
+
   if (!options.help && !options.inputPath) {
     return {
       ok: false,
@@ -157,6 +169,7 @@ export function formatCliHelp(useColor = true): string {
     `  5. 可选一键执行 git commit 或推送至线上 /api/data/import 接口实时热更`,
     '',
     `${c.bold('参数选项:')}`,
+    `  --dataset, -d <id>      沉淀为专题数据集 data/datasets/<id>.json 并自动重建前端索引`,
     `  --target <type>         导入目标: bundle (默认 -> atlas_bundle.json) | events | books | prompts`,
     `  --mode <mode>           合并策略: merge (默认，按 ID Upsert) | replace (全量替换)`,
     `  --resolve-osm           合入前自动通过 Nominatim/Overpass 补全空的 territories[].osmIds`,
@@ -308,6 +321,8 @@ export async function runImportCli(
     cleanedPayload: candidatePayload,
     target: opts.target,
     mode: opts.mode,
+    ...(opts.datasetId !== undefined ? { datasetId: opts.datasetId } : {}),
+    ...(cleaned.extractedDatasetMeta ? { datasetMeta: cleaned.extractedDatasetMeta } : {}),
   });
 
   if (!planOutcome.ok) {
@@ -321,7 +336,7 @@ export async function runImportCli(
       fetchImpl: deps.fetchImpl,
     });
     writeOut(
-      `  ${c.green('✓')} OSM 编号解析完成: 新增解析 ${c.bold(String(osmReport.resolvedCount))} 条, 已有保留 ${osmReport.skippedCount} 条, 未命中 ${osmReport.unresolvedIds.length} 条`,
+      `  ${c.green('✓')} OSM 编号解析完成: 新增解析 ${c.bold(String(osmReport.resolvedCount))} 条, 已有保留 ${osmReport.skippedCount} 条, 待人工复核 ${osmReport.needsReviewIds?.length ?? 0} 条, 未命中 ${osmReport.unresolvedIds.length} 条`,
     );
     candidatePayload = osmReport.bundle;
     planOutcome = prepareLocalImportPlan({
@@ -329,6 +344,8 @@ export async function runImportCli(
       cleanedPayload: candidatePayload,
       target: opts.target,
       mode: opts.mode,
+      ...(opts.datasetId !== undefined ? { datasetId: opts.datasetId } : {}),
+      ...(cleaned.extractedDatasetMeta ? { datasetMeta: cleaned.extractedDatasetMeta } : {}),
     });
     if (!planOutcome.ok) {
       writeErr(formatValidationErrorReport(opts.inputPath, planOutcome.issues, c));
@@ -378,6 +395,11 @@ export async function runImportCli(
   writeOut(
     `  ${c.green(c.bold('✓ 合入成功!'))} 已原子更新 ${c.bold(absTargetFile)}`,
   );
+  if (execRes.regeneratedIndexPath) {
+    writeOut(
+      `  ${c.green('✓')} 已自动刷新数据集索引 ${c.bold(execRes.regeneratedIndexPath)}`,
+    );
+  }
 
   // ── Step 4: Optional Git Commit & Remote `/api/data/import` Hot-Reload ───
   if (opts.gitCommit || opts.hotReloadUrl) {
@@ -388,6 +410,7 @@ export async function runImportCli(
       const gitRes = executeGitCommitForImport({
         cwd: opts.baseDir,
         writtenRelativeFile: plan.targetRelativeFile,
+        extraRelativeFiles: execRes.regeneratedIndexPath ? [execRes.regeneratedIndexPath] : [],
         commitMessage,
       });
       if (!gitRes.ok) {

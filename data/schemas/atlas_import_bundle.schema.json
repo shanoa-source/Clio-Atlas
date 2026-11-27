@@ -172,6 +172,11 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "minLength": 1 },
+        "polityGroupId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional lineage/state group ID shared across sequential regime phases of the same polity so continuous territories smoothly morph across phases without leaking to concurrent empires."
+        },
         "nameZh": { "type": "string", "minLength": 1 },
         "nameEn": { "type": "string", "minLength": 1 },
         "nameDe": { "type": "string" },
@@ -225,7 +230,7 @@
     },
     "TerritoryRecord": {
       "type": "object",
-      "required": ["id", "nameZh", "validFrom", "validTo", "tier"],
+      "required": ["id", "polityId", "nameZh", "validFrom", "validTo", "tier"],
       "anyOf": [
         {
           "required": ["osmIds"],
@@ -238,10 +243,14 @@
         }
       ],
       "additionalProperties": false,
-      "description": "Historical territory bound to OpenStreetMap administrative divisions. AI data generators should output accurate `modernAdminNameEn` + `approxBBox` (with `osmIds` omitted or `[]`) and run `npx tsx scripts/resolve-osm-ids.ts` to populate verified OpenStreetMap Relation/Way IDs (`R...` / `W...`). Handwritten polygon coordinate arrays are strictly prohibited.",
+      "description": "Historical territory bound to OpenStreetMap administrative divisions and a mandatory governing `polityId`. AI data generators should output accurate `modernAdminNameEn` + `approxBBox` (with `osmIds` omitted or `[]`) and run `npx tsx scripts/resolve-osm-ids.ts` to populate verified OpenStreetMap Relation/Way IDs (`R...` / `W...`). Handwritten polygon coordinate arrays are strictly prohibited.",
       "properties": {
         "id": { "type": "string", "minLength": 1 },
-        "polityId": { "type": "string" },
+        "polityId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Required foreign key referencing an existing PolityRecord.id."
+        },
         "nameZh": { "type": "string", "minLength": 1 },
         "nameI18n": { "$ref": "#/$defs/LocalizedStringMap" },
         "validFrom": { "type": "integer" },
@@ -249,6 +258,12 @@
         "tier": {
           "type": "string",
           "enum": ["metropolis", "cleruchy", "allied_tribute"]
+        },
+        "sovereigntyPriority": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Optional explicit sovereignty precedence (1..100, higher wins). Required whenever two different polities intentionally share an overlapping osmId in overlapping years."
         },
         "modernAdminNameEn": {
           "type": "string",
@@ -559,10 +574,10 @@
     },
     "BookListItem": {
       "type": "object",
-      "required": ["title"],
+      "required": ["id", "title"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
+        "id": { "type": "string", "minLength": 1 },
         "title": { "type": "string", "minLength": 1 },
         "titleI18n": { "$ref": "#/$defs/LocalizedStringMap" },
         "author": { "type": "string" },
@@ -583,9 +598,10 @@
     },
     "CustomHistoricalEvent": {
       "type": "object",
+      "required": ["id"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
+        "id": { "type": "string", "minLength": 1 },
         "title": { "type": "string" },
         "nameZh": { "type": "string" },
         "nameI18n": { "$ref": "#/$defs/LocalizedStringMap" },

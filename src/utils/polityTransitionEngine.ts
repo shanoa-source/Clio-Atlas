@@ -27,6 +27,7 @@ export interface DemarcatedSlotItem {
   polityId: string;
   nameZh: string;
   tier: ResolvedTerritoryFeature['tier'];
+  sovereigntyPriority?: number;
   isCore: boolean;
   fillColor: string;
   borderColor: string;
@@ -245,6 +246,7 @@ let lastDemarcatedDissolvedItems: DemarcatedSlotItem[] = [];
 export function buildGeopoliticalTargetSnapshot(
   activePolities: PolityPhase[],
   activeTerritories: ResolvedTerritoryFeature[],
+  allPolities?: PolityPhase[],
 ): {
   targetSig: string;
   demarcatedItems: DemarcatedSlotItem[];
@@ -257,7 +259,7 @@ export function buildGeopoliticalTargetSnapshot(
     const rawItems: DemarcatedSlotItem[] = [];
     for (let i = 0; i < activeTerritories.length; i++) {
       const t = activeTerritories[i];
-      const owner = resolvePolityForTerritory(t, activePolities) ?? activePolities[0];
+      const owner = resolvePolityForTerritory(t, activePolities, allPolities);
       if (!owner || isUnboundedPolity(owner)) continue;
       const baseFillOpacity =
         t.tier === 'metropolis' ? 0.65 : t.tier === 'cleruchy' ? 0.57 : 0.49;
@@ -268,6 +270,7 @@ export function buildGeopoliticalTargetSnapshot(
         polityId: owner.id,
         nameZh: t.nameZh,
         tier: t.tier,
+        sovereigntyPriority: t.sovereigntyPriority,
         isCore: t.tier !== 'allied_tribute',
         fillColor: owner.representativeColor,
         borderColor: owner.borderColor,
@@ -277,8 +280,13 @@ export function buildGeopoliticalTargetSnapshot(
       });
     }
 
+    // Deterministic draw ordering: higher explicit sovereigntyPriority renders on top
+    rawItems.sort(
+      (a, b) => (a.sovereigntyPriority ?? 0) - (b.sovereigntyPriority ?? 0),
+    );
+
     const dissolveKey = rawItems
-      .map((d) => `${d.key}:${d.outerBoundary.coordinates.length}`)
+      .map((d) => `${d.key}:${d.sovereigntyPriority ?? 0}:${d.outerBoundary.coordinates.length}`)
       .join('|');
     if (dissolveKey === lastDemarcatedDissolveKey) {
       demarcatedItems = lastDemarcatedDissolvedItems;
@@ -728,13 +736,13 @@ export function computeStaticCatalogSignature(
   const pPart = allPolities
     .map(
       (p) =>
-        `${p.id}:${p.startYear}:${p.endYear}:${p.representativeColor}:${p.borderColor}:${p.boundaryMode ?? 'd'}`,
+        `${p.id}:${p.polityGroupId ?? ''}:${p.startYear}:${p.endYear}:${p.representativeColor}:${p.borderColor}:${p.boundaryMode ?? 'd'}`,
     )
     .join(',');
   const tPart = allTerritories
     .map(
       (t) =>
-        `${t.id}:${t.validFrom}:${t.validTo}:${t.geometry.coordinates.length}:${t.outerBoundary.coordinates.length}`,
+        `${t.id}:${t.polityId ?? ''}:${t.sovereigntyPriority ?? 0}:${t.validFrom}:${t.validTo}:${t.geometry.coordinates.length}:${t.outerBoundary.coordinates.length}`,
     )
     .join(',');
   return `${pPart}###${tPart}`;
@@ -835,7 +843,7 @@ export function buildStaticGeopoliticalCatalog(
     const polsAtYr = allPolities.filter((p) => yr >= p.startYear && yr <= p.endYear);
     if (polsAtYr.length === 0) continue;
     const terrsAtYr = allTerritories.filter((t) => yr >= t.validFrom && yr <= t.validTo);
-    const snap = buildGeopoliticalTargetSnapshot(polsAtYr, terrsAtYr);
+    const snap = buildGeopoliticalTargetSnapshot(polsAtYr, terrsAtYr, allPolities);
 
     for (const d of snap.demarcatedItems) {
       const bKey = computeBoundaryVariantKey(d.id, d.isCore, d.outerBoundary);

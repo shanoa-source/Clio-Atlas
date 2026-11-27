@@ -22,25 +22,38 @@ import {
   importDataToDisk,
   loadDiskSnapshot,
 } from './src/server/dataImportService';
+import {
+  buildOsmLockEntry,
+  readLocalOsmGeometryArchive,
+  readOsmLockFile,
+  writeLocalOsmGeometryArchive,
+  writeOsmLockFile,
+} from './src/server/osmLockStore';
 import { GeoJsonMultiPolygon } from './src/types/history';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = 3000;
-const CACHE_DIR = path.join(os.tmpdir(), 'civilization-atlas-osm-cache');
-const CACHE_FILE = path.join(CACHE_DIR, 'osm-boundaries-v1.json');
+const LEGACY_CACHE_DIR = path.join(os.tmpdir(), 'civilization-atlas-osm-cache');
+const LEGACY_CACHE_FILE = path.join(LEGACY_CACHE_DIR, 'osm-boundaries-v1.json');
 
 const diskOsmCache = new Map<string, GeoJsonMultiPolygon>();
 
 function loadDiskCache(): void {
   try {
-    if (fs.existsSync(CACHE_FILE)) {
-      const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')) as Record<
+    // 1. Primary persistent workspace archive (`.cache/osm-geometries/osm_geometries_v1.json.gz`)
+    const persistent = readLocalOsmGeometryArchive(__dirname);
+    for (const [key, geom] of persistent.entries()) {
+      diskOsmCache.set(key, geom);
+    }
+    // 2. Legacy os.tmpdir() seed fallback (migrated automatically on next write)
+    if (fs.existsSync(LEGACY_CACHE_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(LEGACY_CACHE_FILE, 'utf8')) as Record<
         string,
         GeoJsonMultiPolygon
       >;
       for (const [key, geom] of Object.entries(raw)) {
-        if (geom && geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
+        if (!diskOsmCache.has(key) && geom && geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
           diskOsmCache.set(key, geom);
         }
       }
@@ -55,14 +68,19 @@ function saveDiskCache(newlyResolved: ReadonlyMap<string, GeoJsonMultiPolygon>):
     for (const [k, v] of newlyResolved.entries()) {
       diskOsmCache.set(k, v);
     }
-    if (!fs.existsSync(CACHE_DIR)) {
-      fs.mkdirSync(CACHE_DIR, { recursive: true });
+    writeLocalOsmGeometryArchive(__dirname, diskOsmCache);
+
+    const lockFile = readOsmLockFile(__dirname);
+    let lockChanged = false;
+    for (const [k, v] of newlyResolved.entries()) {
+      if (!lockFile.entries[k]) {
+        lockFile.entries[k] = buildOsmLockEntry(k, v, { source: 'nominatim' });
+        lockChanged = true;
+      }
     }
-    const serialized: Record<string, GeoJsonMultiPolygon> = {};
-    for (const [key, geom] of diskOsmCache.entries()) {
-      serialized[key] = geom;
+    if (lockChanged) {
+      writeOsmLockFile(__dirname, lockFile);
     }
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(serialized), 'utf8');
   } catch {
     // Non-fatal in read-only environments
   }
@@ -283,6 +301,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     const webRes = await handleDataValidateRequest(
       expressToWebRequest(req),
       buildEdgeEnvFromProcess(),
+      diskStorage,
     );
     await sendWebResponseToExpress(webRes, res);
   });
@@ -316,6 +335,50 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
   app.get('/tiles/:fileName', (req, res) => {
     serveTileArchiveWithRange(req, res, [effectiveBaseDir, __dirname]);
+  });
+
+  const serveDataShardJson = (
+    req: ExpressRequest,
+    res: ExpressResponse,
+    relParts: string[],
+  ): void => {
+    const lastPart = relParts[relParts.length - 1] || '';
+    for (const part of relParts) {
+      if (!part || path.basename(part) !== part || part.includes('..')) {
+        res.status(400).json({ error: 'Invalid data shard path.' });
+        return;
+      }
+    }
+    if (!lastPart.endsWith('.json')) {
+      res.status(400).json({ error: 'Invalid data shard path.' });
+      return;
+    }
+    let resolvedPath: string | null = null;
+    for (const dir of [effectiveBaseDir, __dirname]) {
+      const candidate = path.join(dir, 'public', 'data', ...relParts);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        resolvedPath = candidate;
+        break;
+      }
+    }
+    if (!resolvedPath) {
+      res.status(404).json({ error: `Data shard "${relParts.join('/')}" not found.` });
+      return;
+    }
+    const stat = fs.statSync(resolvedPath);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('ETag', `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    fs.createReadStream(resolvedPath).pipe(res);
+  };
+
+  app.get('/data/index.json', (req, res) => {
+    serveDataShardJson(req, res, ['index.json']);
+  });
+
+  app.get('/data/epochs/:fileName', (req, res) => {
+    serveDataShardJson(req, res, ['epochs', String(req.params.fileName || '')]);
   });
 
   app.post('/api/spatial-dossier', async (req, res) => {

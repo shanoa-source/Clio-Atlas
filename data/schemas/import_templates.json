@@ -3,7 +3,9 @@
   "conventions": {
     "yearEncoding": "Non-zero integer historical year: negative for BCE (e.g., -454 = 454 BCE), positive for CE (e.g., 117 = 117 CE). Year 0 does NOT exist (transition directly from -1 to 1).",
     "coordinates": "WGS84 [longitude, latitude] tuple where longitude is [-180, 180] and latitude is [-90, 90].",
-    "osmBoundaries": "Never ask LLMs to guess OpenStreetMap Relation IDs (`R957707`) or handwrite polygon coordinates. Have AI output accurate `modernAdminNameEn` + `approxBBox` (and optional `countryCode` / `adminLevel`) with `osmIds: []`, then run `npx tsx scripts/resolve-osm-ids.ts <bundle.json>` to automatically query Nominatim / Overpass API and populate real `osmIds`.",
+    "osmBoundaries": "Never ask LLMs to guess OpenStreetMap Relation IDs (`R957707`) or handwrite polygon coordinates. Have AI output accurate `modernAdminNameEn` + `approxBBox` (and optional `countryCode` / `adminLevel`) with `osmIds: []`, then run `npx tsx scripts/resolve-osm-ids.ts <bundle.json>` to automatically query Nominatim / Overpass API with confidence scoring and Top-3 review for low-confidence candidates.",
+    "polityIdIntegrity": "Every territory MUST specify a non-empty `polityId` referencing an existing polity record (`polities[].id`). Sequential regime phases of the same state can share `polityGroupId` so continuous territories morph smoothly without leaking to concurrent empires. Two different polities claiming the same `osmId` in overlapping `[validFrom, validTo]` years are rejected unless both specify distinct `sovereigntyPriority` (1..100).",
+    "stablePrimaryKeys": "Every `books[]` and `customEvents[]` record requires a stable unique `id`. When omitted during CLI import (`npm run data:import`), the cleaning pipeline automatically synthesizes a deterministic slug+hash ID.",
     "preLinnaeanSpeciesRules": "For pre-Linnaean species (`discoveryYear < 1735`): (1) `discovererZh` / `discovererEn` / `discovererI18n` MUST record the earliest extant textual chronicler or historical witness (e.g., '阿里斯托芬 / 泰奥弗拉斯托斯记述' / 'Recorded by Aristophanes / Theophrastus'), strictly forbidding fabricated ancient discoverers or fictional bureaus; (2) `discoveryYear` MUST anchor to the canonical text's composition year or landmark historical event year (e.g., `-480` for the sacred olive sprouting overnight after the Persian sack of the Acropolis); (3) populate `classicalSourceName` with the Classical / Canonical Source-Language Name (Ancient Greek for Greece, Latin/Greek for Rome, Pre-Qin/Han-Tang classical name + transliteration for China, Classical Nahuatl for Mesoamerica, etc.).",
     "supportedLanguages": ["zh", "en", "de"],
     "supportedOverlayLayers": [
@@ -22,8 +24,10 @@
       "promptsTxt": "data/prompts/system_prompt.txt"
     },
     "postProcessingScripts": {
-      "localImportCli": "npm run data:import -- <input.json> [--git-commit] [--hot-reload <url>]",
-      "resolveOsmIds": "npx tsx scripts/resolve-osm-ids.ts <input.json> [--out <output.json>] [--dry-run]"
+      "localImportCli": "npm run data:import -- <input.json> [--dataset <id>] [--resolve-osm] [--git-commit] [--hot-reload <url>]",
+      "resolveOsmIds": "npx tsx scripts/resolve-osm-ids.ts <input.json> [--out <output.json>] [--threshold 0.78] [--interactive] [--review-out <report.json>] [--dry-run]",
+      "migrateLegacyPolityIds": "npx tsx scripts/migrate-territory-polity-ids.ts <dataset.json> [--all-datasets] [--dry-run]",
+      "generateDatasetIndex": "npm run datasets:index"
     },
     "backendEndpoints": {
       "inspectSchema": "GET /api/data/schema",
@@ -80,6 +84,7 @@
     },
     "polityRecord": {
       "id": "",
+      "polityGroupId": "",
       "nameZh": "",
       "nameEn": "",
       "nameDe": "",
@@ -109,6 +114,7 @@
       "validFrom": -480,
       "validTo": -404,
       "tier": "metropolis",
+      "sovereigntyPriority": 50,
       "modernAdminNameEn": "",
       "countryCode": "",
       "adminLevel": 4,

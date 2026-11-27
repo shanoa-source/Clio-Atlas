@@ -6,7 +6,10 @@
     "nameEn": "Roman Principate (Pax Romana)",
     "nameDe": "Römischer Prinzipat (Pax Romana)",
     "defaultYear": 117,
-    "cameraCenter": [13.2, 41.2],
+    "cameraCenter": [
+      13.2,
+      41.2
+    ],
     "cameraZoom": 3.55
   },
   "polities": [
@@ -31,7 +34,10 @@
         "en": "Rome (Palatine Hill & Forum Romanum)",
         "de": "Rom (Palatin & Forum Romanum)"
       },
-      "capitalCoords": [12.4853, 41.8925],
+      "capitalCoords": [
+        12.4853,
+        41.8925
+      ],
       "flagLabel": "奥古斯都月桂与 SPQR 元首军旗",
       "flagSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 64\"><defs><linearGradient id=\"rom1\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#7f1d1d\"/><stop offset=\"100%\" stop-color=\"#450a0a\"/></linearGradient></defs><rect width=\"96\" height=\"64\" rx=\"4\" fill=\"url(#rom1)\"/><rect x=\"3\" y=\"3\" width=\"90\" height=\"58\" rx=\"2\" fill=\"none\" stroke=\"#f59e0b\" stroke-width=\"1.6\"/><circle cx=\"48\" cy=\"24\" r=\"12\" fill=\"none\" stroke=\"#fbbf24\" stroke-width=\"2\" stroke-dasharray=\"4 2\"/><path d=\"M48 13 L51 22 L60 22 L52.5 27 L55 35 L48 30 L41 35 L43.5 27 L36 22 L45 22 Z\" fill=\"#fbbf24\"/><text x=\"48\" y=\"52\" text-anchor=\"middle\" fill=\"#fde68a\" font-family=\"serif\" font-weight=\"700\" font-size=\"13\" letter-spacing=\"2\">SPQR</text></svg>",
       "historicalSummary": "公元前 27 年屋大维获元老院授予“奥古斯都”尊号，确立元首制宪制框架；吞并托勒密埃及并将其收为元首直辖粮仓，整编常备军团与普特奥利—奥斯蒂亚海运谷物供给体系。",
@@ -40,7 +46,8 @@
         "en": "In 27 BCE Octavian received the title Augustus, establishing the Principate constitutional settlement, annexing Egypt as the imperial grain storehouse, and organizing the Mediterranean annona fleet.",
         "de": "27 v. Chr. erhielt Oktavian den Ehrennamen Augustus, begründete den Prinzipat, gliederte Ägypten als kaiserliche Kornkammer ein und sicherte die mediterrane Annona-Getreideflotte."
       },
-      "sourceCitation": "《奥古斯都功德碑》(Res Gestae Divi Augusti)；塔西佗《编年史》(Tacitus, Annales)"
+      "sourceCitation": "《奥古斯都功德碑》(Res Gestae Divi Augusti)；塔西佗《编年史》(Tacitus, Annales)",
+      "polityGroupId": "roman_principate"
     },
     {
       "id": "roman_flavian_trajanic_peak",
@@ -63,7 +70,10 @@
         "en": "Rome (Forum of Trajan & Imperial Palatine)",
         "de": "Rom (Trajansforum & Kaiserpaläste auf dem Palatin)"
       },
-      "capitalCoords": [12.4858, 41.8956],
+      "capitalCoords": [
+        12.4858,
+        41.8956
+      ],
       "flagLabel": "图拉真鹰徽与金紫元首军旗 (Aquila & Vexillum)",
       "flagSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 64\"><defs><linearGradient id=\"rom2\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#991b1b\"/><stop offset=\"100%\" stop-color=\"#581c87\"/></linearGradient></defs><rect width=\"96\" height=\"64\" rx=\"4\" fill=\"url(#rom2)\"/><rect x=\"3\" y=\"3\" width=\"90\" height=\"58\" rx=\"2\" fill=\"none\" stroke=\"#fbbf24\" stroke-width=\"1.8\"/><path d=\"M24 26 C32 14, 42 18, 48 12 C54 18, 64 14, 72 26 L60 28 L48 21 L36 28 Z\" fill=\"#fbbf24\"/><circle cx=\"48\" cy=\"29\" r=\"4.5\" fill=\"#fde68a\"/><line x1=\"24\" y1=\"37\" x2=\"72\" y2=\"37\" stroke=\"#fbbf24\" stroke-width=\"1.4\"/><text x=\"48\" y=\"53\" text-anchor=\"middle\" fill=\"#fef08a\" font-family=\"serif\" font-weight=\"700\" font-size=\"13.5\" letter-spacing=\"2.5\">SPQR</text></svg>",
       "historicalSummary": "韦斯帕芗重建帝国财政后，图拉真于奥斯蒂亚开凿内陆六角形深水港（Portus），保障百万人口都城的全天候谷物与贝蒂卡橄榄油卸载；117 年帝国版图与环地中海航运网络达到历史顶峰。",
@@ -72,7 +82,8 @@
         "en": "Following Flavian fiscal consolidation, Trajan excavated the hexagonal inner basin at Portus to secure year-round grain and Baetican olive-oil imports for Rome's million inhabitants, reaching territorial zenith in 117 CE.",
         "de": "Nach der flavischen Finanzkonsolidierung ließ Trajan das sechseckige Hafenbecken von Portus anlegen, um Roms Millionenbevölkerung ganzjährig mit Getreide und baetischem Olivenöl zu versorgen; 117 n. Chr. erreichte das Reich seinen Zenit."
       },
-      "sourceCitation": "卡西乌斯·狄奥《罗马史》(Cassius Dio, LXVIII)；小普林尼《书信集》(Pliny the Younger, Epistulae)"
+      "sourceCitation": "卡西乌斯·狄奥《罗马史》(Cassius Dio, LXVIII)；小普林尼《书信集》(Pliny the Younger, Epistulae)",
+      "polityGroupId": "roman_principate"
     },
     {
       "id": "roman_antonine_pax",
@@ -95,7 +106,10 @@
         "en": "Rome (Campus Martius & Emporium River Port)",
         "de": "Rom (Campus Martius & Emporium-Flusshafen)"
       },
-      "capitalCoords": [12.4812, 41.8919],
+      "capitalCoords": [
+        12.4812,
+        41.8919
+      ],
       "flagLabel": "安敦尼双帝联治紫金军旗",
       "flagSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 64\"><rect width=\"96\" height=\"64\" rx=\"4\" fill=\"#6b141a\"/><rect x=\"4\" y=\"4\" width=\"88\" height=\"56\" rx=\"2\" fill=\"none\" stroke=\"#f59e0b\" stroke-width=\"1.5\"/><circle cx=\"36\" cy=\"24\" r=\"9\" fill=\"none\" stroke=\"#fbbf24\" stroke-width=\"1.8\"/><circle cx=\"60\" cy=\"24\" r=\"9\" fill=\"none\" stroke=\"#fbbf24\" stroke-width=\"1.8\"/><path d=\"M48 12 L50.5 34 L45.5 34 Z\" fill=\"#fde68a\"/><text x=\"48\" y=\"52\" text-anchor=\"middle\" fill=\"#fde68a\" font-family=\"serif\" font-weight=\"700\" font-size=\"13\" letter-spacing=\"2\">ROMA</text></svg>",
       "historicalSummary": "安敦尼·毕尤时期地中海商贸与城市市政建设臻于极盛；165 年随帕提亚远征军返航爆发安敦尼大瘟疫，沿亚历山大港—奥斯蒂亚航运干线蔓延至意大利本土与莱茵—多瑙防线。",
@@ -104,12 +118,14 @@
         "en": "Mediterranean civic urbanism peaked under Antoninus Pius before the Antonine Plague erupted in 165 CE with troops returning from Mesopotamia, spreading along imperial sea lanes into Italy and frontier legions.",
         "de": "Unter Antoninus Pius erreichte die mediterrane Städtekultur ihren Höhepunkt, ehe 165 n. Chr. die Antoninische Pest über die Reichsseerouten nach Italien und an die Grenzlegionen vordrang."
       },
-      "sourceCitation": "盖伦《医术方法》(Galen, Methodus Medendi)；《奥古斯都史》(Historia Augusta)"
+      "sourceCitation": "盖伦《医术方法》(Galen, Methodus Medendi)；《奥古斯都史》(Historia Augusta)",
+      "polityGroupId": "roman_principate"
     }
   ],
   "territories": [
     {
       "id": "italia_latium_et_etruria_core",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "意大利本土核心（拉丁姆、罗马都城与伊特鲁里亚）",
       "nameI18n": {
         "zh": "意大利本土核心（拉丁姆、罗马都城与伊特鲁里亚）",
@@ -119,11 +135,20 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "metropolis",
-      "osmIds": ["R40784", "R41977"],
-      "approxBBox": { "minLon": 9.69, "minLat": 40.78, "maxLon": 14.03, "maxLat": 44.47 }
+      "osmIds": [
+        "R40784",
+        "R41977"
+      ],
+      "approxBBox": {
+        "minLon": 9.69,
+        "minLat": 40.78,
+        "maxLon": 14.03,
+        "maxLat": 44.47
+      }
     },
     {
       "id": "italia_campania_apulia_ports",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "南意大利港湾带（坎帕尼亚、普特奥利与布林迪西）",
       "nameI18n": {
         "zh": "南意大利港湾带（坎帕尼亚、普特奥利与布林迪西）",
@@ -133,11 +158,21 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "cleruchy",
-      "osmIds": ["R40218", "R40095", "R40137"],
-      "approxBBox": { "minLon": 13.76, "minLat": 39.79, "maxLon": 18.52, "maxLat": 42.09 }
+      "osmIds": [
+        "R40218",
+        "R40095",
+        "R40137"
+      ],
+      "approxBBox": {
+        "minLon": 13.76,
+        "minLat": 39.79,
+        "maxLon": 18.52,
+        "maxLat": 42.09
+      }
     },
     {
       "id": "provincia_sicilia_et_sardinia",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "西西里与撒丁行省（第勒尼安海近海谷物行省）",
       "nameI18n": {
         "zh": "西西里与撒丁行省（第勒尼安海近海谷物行省）",
@@ -147,11 +182,20 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "allied_tribute",
-      "osmIds": ["R39152", "R7361997"],
-      "approxBBox": { "minLon": 8.13, "minLat": 35.49, "maxLon": 15.65, "maxLat": 41.31 }
+      "osmIds": [
+        "R39152",
+        "R7361997"
+      ],
+      "approxBBox": {
+        "minLon": 8.13,
+        "minLat": 35.49,
+        "maxLon": 15.65,
+        "maxLat": 41.31
+      }
     },
     {
       "id": "gallia_narbonensis_province",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "纳博讷高卢行省（马西利亚与罗讷河口商贸走廊）",
       "nameI18n": {
         "zh": "纳博讷高卢行省（马西利亚与罗讷河口商贸走廊）",
@@ -161,11 +205,19 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "allied_tribute",
-      "osmIds": ["R8654"],
-      "approxBBox": { "minLon": 4.23, "minLat": 42.98, "maxLon": 7.72, "maxLat": 45.13 }
+      "osmIds": [
+        "R8654"
+      ],
+      "approxBBox": {
+        "minLon": 4.23,
+        "minLat": 42.98,
+        "maxLon": 7.72,
+        "maxLat": 45.13
+      }
     },
     {
       "id": "hispania_baetica_et_tarraconensis",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "贝蒂卡与塔拉戈纳西班牙行省（橄榄油与银铜矿产基地）",
       "nameI18n": {
         "zh": "贝蒂卡与塔拉戈纳西班牙行省（橄榄油与银铜矿产基地）",
@@ -175,11 +227,20 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "allied_tribute",
-      "osmIds": ["R349044", "R349053"],
-      "approxBBox": { "minLon": -7.52, "minLat": 35.94, "maxLon": 3.32, "maxLat": 42.86 }
+      "osmIds": [
+        "R349044",
+        "R349053"
+      ],
+      "approxBBox": {
+        "minLon": -7.52,
+        "minLat": 35.94,
+        "maxLon": 3.32,
+        "maxLat": 42.86
+      }
     },
     {
       "id": "africa_proconsularis_carthago",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "阿非利加资深执政官行省（迦太基重建殖民城与北非粮仓）",
       "nameI18n": {
         "zh": "阿非利加资深执政官行省（迦太基重建殖民城与北非粮仓）",
@@ -189,11 +250,19 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "cleruchy",
-      "osmIds": ["R1435835"],
-      "approxBBox": { "minLon": 10.00, "minLat": 36.68, "maxLon": 10.37, "maxLat": 36.96 }
+      "osmIds": [
+        "R1435835"
+      ],
+      "approxBBox": {
+        "minLon": 10,
+        "minLat": 36.68,
+        "maxLon": 10.37,
+        "maxLat": 36.96
+      }
     },
     {
       "id": "creta_et_aegean_transit",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "克里特行省（亚历山大运粮船队东地中海中转屏障）",
       "nameI18n": {
         "zh": "克里特行省（亚历山大运粮船队东地中海中转屏障）",
@@ -203,11 +272,19 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "allied_tribute",
-      "osmIds": ["R453129"],
-      "approxBBox": { "minLon": 23.47, "minLat": 34.80, "maxLon": 26.35, "maxLat": 35.70 }
+      "osmIds": [
+        "R453129"
+      ],
+      "approxBBox": {
+        "minLon": 23.47,
+        "minLat": 34.8,
+        "maxLon": 26.35,
+        "maxLat": 35.7
+      }
     },
     {
       "id": "aegyptus_alexandria_imperial_granary",
+      "polityId": "roman_augustus_julio_claudian",
       "nameZh": "埃及元首私产行省（亚历山大港与尼罗河三角洲核心粮港）",
       "nameI18n": {
         "zh": "埃及元首私产行省（亚历山大港与尼罗河三角洲核心粮港）",
@@ -217,8 +294,15 @@
       "validFrom": -27,
       "validTo": 180,
       "tier": "cleruchy",
-      "osmIds": ["R3061846"],
-      "approxBBox": { "minLon": 29.40, "minLat": 30.80, "maxLon": 30.15, "maxLat": 31.35 }
+      "osmIds": [
+        "R3061846"
+      ],
+      "approxBBox": {
+        "minLon": 29.4,
+        "minLat": 30.8,
+        "maxLon": 30.15,
+        "maxLat": 31.35
+      }
     }
   ],
   "populationNodes": [
@@ -230,18 +314,39 @@
         "en": "Rome–Ostia Imperial Metropolis",
         "de": "Kaiserliche Metropolregion Rom–Ostia"
       },
-      "center": [12.48, 41.89],
+      "center": [
+        12.48,
+        41.89
+      ],
       "radiusDegLon": 0.95,
       "radiusDegLat": 0.78,
       "validFrom": -27,
       "validTo": 180,
       "densityKeyframes": [
-        [-27, 420],
-        [14, 490],
-        [69, 515],
-        [117, 560],
-        [160, 555],
-        [180, 445]
+        [
+          -27,
+          420
+        ],
+        [
+          14,
+          490
+        ],
+        [
+          69,
+          515
+        ],
+        [
+          117,
+          560
+        ],
+        [
+          160,
+          555
+        ],
+        [
+          180,
+          445
+        ]
       ],
       "estimatedTotalNote": "公元 1–2 世纪罗马城区多层公寓岛（Insulae）高度密集，常住人口突破 100 万，奥斯蒂亚与波尔图斯港区聚居逾 5 万仓储与航运劳工；166 年后受安敦尼瘟疫冲击回落。",
       "noteI18n": {
@@ -250,8 +355,24 @@
         "de": "Roms mehrstöckige Insulae beherbergten im 1.–2. Jh. n. Chr. rund 1 Million Einwohner samt ca. 50.000 Hafenarbeitern in Ostia/Portus, ehe die Antoninische Pest einen Rückgang auslöste."
       },
       "thermalSubZones": [
-        { "coords": [12.485, 41.892], "radiusLon": 0.25, "radiusLat": 0.22, "weightFactor": 1.0 },
-        { "coords": [12.285, 41.755], "radiusLon": 0.20, "radiusLat": 0.18, "weightFactor": 0.78 }
+        {
+          "coords": [
+            12.485,
+            41.892
+          ],
+          "radiusLon": 0.25,
+          "radiusLat": 0.22,
+          "weightFactor": 1
+        },
+        {
+          "coords": [
+            12.285,
+            41.755
+          ],
+          "radiusLon": 0.2,
+          "radiusLat": 0.18,
+          "weightFactor": 0.78
+        }
       ]
     },
     {
@@ -262,17 +383,35 @@
         "en": "Bay of Naples Conurbation (Puteoli, Neapolis & Capua)",
         "de": "Städteband am Golf von Neapel (Puteoli, Neapolis & Capua)"
       },
-      "center": [14.22, 40.84],
+      "center": [
+        14.22,
+        40.84
+      ],
       "radiusDegLon": 0.85,
       "radiusDegLat": 0.68,
       "validFrom": -27,
       "validTo": 180,
       "densityKeyframes": [
-        [-27, 255],
-        [60, 290],
-        [79, 235],
-        [117, 270],
-        [180, 230]
+        [
+          -27,
+          255
+        ],
+        [
+          60,
+          290
+        ],
+        [
+          79,
+          235
+        ],
+        [
+          117,
+          270
+        ],
+        [
+          180,
+          230
+        ]
       ],
       "estimatedTotalNote": "意大利除罗马外人口最稠密的火山肥沃平原与东方商港群；公元 79 年维苏威火山喷发掩埋庞贝与赫库兰尼姆，造成局部人口骤降。",
       "noteI18n": {
@@ -289,17 +428,35 @@
         "en": "Alexandria & Western Nile Delta Port Belt",
         "de": "Metropole Alexandria & westliches Nildelta"
       },
-      "center": [29.90, 31.20],
-      "radiusDegLon": 0.90,
+      "center": [
+        29.9,
+        31.2
+      ],
+      "radiusDegLon": 0.9,
       "radiusDegLat": 0.72,
       "validFrom": -27,
       "validTo": 180,
       "densityKeyframes": [
-        [-27, 370],
-        [50, 410],
-        [117, 430],
-        [165, 425],
-        [180, 350]
+        [
+          -27,
+          370
+        ],
+        [
+          50,
+          410
+        ],
+        [
+          117,
+          430
+        ],
+        [
+          165,
+          425
+        ],
+        [
+          180,
+          350
+        ]
       ],
       "estimatedTotalNote": "帝国第二大都会（约 50–60 万人口），汇集尼罗河漕运谷物、纸莎草、玻璃工坊与红海—印度洋东方香料转口贸易。",
       "noteI18n": {
@@ -316,17 +473,35 @@
         "en": "Colonia Carthago & Bagradas Grain Valley",
         "de": "Colonia Carthago & Bagradas-Korntal"
       },
-      "center": [10.32, 36.85],
+      "center": [
+        10.32,
+        36.85
+      ],
       "radiusDegLon": 0.85,
-      "radiusDegLat": 0.70,
+      "radiusDegLat": 0.7,
       "validFrom": -27,
       "validTo": 180,
       "densityKeyframes": [
-        [-27, 165],
-        [50, 225],
-        [117, 295],
-        [160, 320],
-        [180, 285]
+        [
+          -27,
+          165
+        ],
+        [
+          50,
+          225
+        ],
+        [
+          117,
+          295
+        ],
+        [
+          160,
+          320
+        ],
+        [
+          180,
+          285
+        ]
       ],
       "estimatedTotalNote": "奥古斯都重建迦太基殖民地后人口迅速攀升至 30 万以上，承担罗马城约三分之一至一半的海运公粮（Annona）供应。",
       "noteI18n": {
@@ -343,17 +518,35 @@
         "en": "Baetica Guadalquivir Urban Axis (Hispalis, Corduba & Gades)",
         "de": "Baetische Städteachse am Guadalquivir (Hispalis, Corduba & Gades)"
       },
-      "center": [-5.98, 37.39],
+      "center": [
+        -5.98,
+        37.39
+      ],
       "radiusDegLon": 1.05,
-      "radiusDegLat": 0.80,
+      "radiusDegLat": 0.8,
       "validFrom": -27,
       "validTo": 180,
       "densityKeyframes": [
-        [-27, 150],
-        [69, 195],
-        [117, 230],
-        [160, 235],
-        [180, 205]
+        [
+          -27,
+          150
+        ],
+        [
+          69,
+          195
+        ],
+        [
+          117,
+          230
+        ],
+        [
+          160,
+          235
+        ],
+        [
+          180,
+          205
+        ]
       ],
       "estimatedTotalNote": "瓜达尔基维尔河沿岸密集分布榨油庄园、双耳陶罐（Dressel 20）窑场与里奥廷托银铜矿区，罗马泰斯塔乔陶片山主体即源于此地。",
       "noteI18n": {
@@ -372,17 +565,35 @@
         "en": "Rome Nocturnal Lamps, Imperial Thermae Furnaces & Vesta Flame",
         "de": "Roms Öllampen, Kaiserthermen-Heizöfen & Feuer der Vesta"
       },
-      "coords": [12.485, 41.892],
+      "coords": [
+        12.485,
+        41.892
+      ],
       "spreadDeg": 0.26,
       "validFrom": -27,
       "validTo": 180,
       "category": "urban_lamps",
       "intensityKeyframes": [
-        [-27, 0.86],
-        [64, 0.98],
-        [117, 0.96],
-        [160, 0.95],
-        [180, 0.78]
+        [
+          -27,
+          0.86
+        ],
+        [
+          64,
+          0.98
+        ],
+        [
+          117,
+          0.96
+        ],
+        [
+          160,
+          0.95
+        ],
+        [
+          180,
+          0.78
+        ]
       ],
       "description": "百万居民陶制橄榄油灯、维斯塔贞女圣庙不灭圣火、7 个大队共 7,000 名夜巡消防军（Vigiles）火把以及夜间重型货车通行照明共同构成古典世界最密集的城市光场。",
       "descriptionI18n": {
@@ -399,17 +610,35 @@
         "en": "Portus–Ostia Imperial Lighthouse & Nighttime Horrea Docks",
         "de": "Kaiserlicher Leuchtturm von Portus–Ostia & Nachtkais"
       },
-      "coords": [12.256, 41.778],
+      "coords": [
+        12.256,
+        41.778
+      ],
       "spreadDeg": 0.18,
       "validFrom": -27,
       "validTo": 180,
       "category": "harbor_beacon",
       "intensityKeyframes": [
-        [-27, 0.62],
-        [46, 0.88],
-        [112, 0.95],
-        [160, 0.94],
-        [180, 0.82]
+        [
+          -27,
+          0.62
+        ],
+        [
+          46,
+          0.88
+        ],
+        [
+          112,
+          0.95
+        ],
+        [
+          160,
+          0.94
+        ],
+        [
+          180,
+          0.82
+        ]
       ],
       "description": "克劳狄皇帝仿亚历山大灯塔于防波堤沉入巨船地基筑起多层导航火塔，图拉真扩建六角内港后昼夜指引巨型运粮船（Navis Oneraria）进港。",
       "descriptionI18n": {
@@ -426,16 +655,31 @@
         "en": "Pharos of Alexandria (Great Harbor Fire-Tower)",
         "de": "Pharos von Alexandria (Großes Hafenleuchtfeuer)"
       },
-      "coords": [29.885, 31.214],
+      "coords": [
+        29.885,
+        31.214
+      ],
       "spreadDeg": 0.24,
       "validFrom": -27,
       "validTo": 180,
       "category": "harbor_beacon",
       "intensityKeyframes": [
-        [-27, 0.96],
-        [69, 0.98],
-        [117, 1.0],
-        [180, 0.92]
+        [
+          -27,
+          0.96
+        ],
+        [
+          69,
+          0.98
+        ],
+        [
+          117,
+          1
+        ],
+        [
+          180,
+          0.92
+        ]
       ],
       "description": "高逾百米的法罗斯岛石塔顶层彻夜燃起松脂与薪柴巨火，外海数十海里可见，是埃及公粮船队与东方商船出入大港的绝对光学基准点。",
       "descriptionI18n": {
@@ -452,16 +696,31 @@
         "en": "Puteoli Emporium & Classis Misenensis Naval Base Beacons",
         "de": "Handelshafen Puteoli & Flottenbasis Classis Misenensis"
       },
-      "coords": [14.086, 40.788],
-      "spreadDeg": 0.20,
+      "coords": [
+        14.086,
+        40.788
+      ],
+      "spreadDeg": 0.2,
       "validFrom": -27,
       "validTo": 180,
       "category": "harbor_beacon",
       "intensityKeyframes": [
-        [-27, 0.82],
-        [69, 0.88],
-        [117, 0.84],
-        [180, 0.76]
+        [
+          -27,
+          0.82
+        ],
+        [
+          69,
+          0.88
+        ],
+        [
+          117,
+          0.84
+        ],
+        [
+          180,
+          0.76
+        ]
       ],
       "description": "米塞努姆驻扎护卫西地中海的帝国主力舰队（Classis Misenensis），与普特奥利防波堤拱廊灯塔、波佐利玻璃与铁器窑炉共同照亮那不勒斯北湾。",
       "descriptionI18n": {
@@ -478,17 +737,35 @@
         "en": "Rio Tinto & Sierra Morena 24h Silver-Copper Smelting Furnaces",
         "de": "24h-Silber- und Kupferschmelzöfen von Rio Tinto (Baetica)"
       },
-      "coords": [-6.56, 37.70],
+      "coords": [
+        -6.56,
+        37.7
+      ],
       "spreadDeg": 0.22,
       "validFrom": -27,
       "validTo": 180,
       "category": "smelting_furnace",
       "intensityKeyframes": [
-        [-27, 0.74],
-        [69, 0.90],
-        [117, 0.95],
-        [165, 0.88],
-        [180, 0.72]
+        [
+          -27,
+          0.74
+        ],
+        [
+          69,
+          0.9
+        ],
+        [
+          117,
+          0.95
+        ],
+        [
+          165,
+          0.88
+        ],
+        [
+          180,
+          0.72
+        ]
       ],
       "description": "支撑罗马第纳尔（Denarius）银币与青铜铸币的巨型帝国矿区，数百万吨古炉渣印证其鼓风竖炉昼夜不息的高温火光（格陵兰冰芯铅污染峰值亦对应此期）。",
       "descriptionI18n": {
@@ -529,22 +806,64 @@
       "openedYear": -27,
       "closedYear": 180,
       "waypoints": [
-        [29.85, 31.32],
-        [28.20, 32.80],
-        [25.20, 34.35],
-        [21.60, 35.60],
-        [16.20, 36.20],
-        [12.10, 37.35],
-        [11.95, 39.20],
-        [12.05, 40.75],
-        [12.15, 41.65]
+        [
+          29.85,
+          31.32
+        ],
+        [
+          28.2,
+          32.8
+        ],
+        [
+          25.2,
+          34.35
+        ],
+        [
+          21.6,
+          35.6
+        ],
+        [
+          16.2,
+          36.2
+        ],
+        [
+          12.1,
+          37.35
+        ],
+        [
+          11.95,
+          39.2
+        ],
+        [
+          12.05,
+          40.75
+        ],
+        [
+          12.15,
+          41.65
+        ]
       ],
       "usageKeyframes": [
-        [-27, 420],
-        [50, 560],
-        [117, 680],
-        [160, 660],
-        [180, 510]
+        [
+          -27,
+          420
+        ],
+        [
+          50,
+          560
+        ],
+        [
+          117,
+          680
+        ],
+        [
+          160,
+          660
+        ],
+        [
+          180,
+          510
+        ]
       ],
       "sourceCitation": "塞涅卡《道德书简》第 77 封 (Seneca, Ep. 77)；琉善《航船或愿望》(Lucian, Navigium)"
     },
@@ -578,18 +897,48 @@
       "openedYear": -27,
       "closedYear": 180,
       "waypoints": [
-        [10.45, 37.05],
-        [11.05, 38.15],
-        [11.60, 39.55],
-        [12.00, 40.80],
-        [12.15, 41.65]
+        [
+          10.45,
+          37.05
+        ],
+        [
+          11.05,
+          38.15
+        ],
+        [
+          11.6,
+          39.55
+        ],
+        [
+          12,
+          40.8
+        ],
+        [
+          12.15,
+          41.65
+        ]
       ],
       "usageKeyframes": [
-        [-27, 360],
-        [69, 540],
-        [117, 720],
-        [160, 760],
-        [180, 620]
+        [
+          -27,
+          360
+        ],
+        [
+          69,
+          540
+        ],
+        [
+          117,
+          720
+        ],
+        [
+          160,
+          760
+        ],
+        [
+          180,
+          620
+        ]
       ],
       "sourceCitation": "老普林尼《自然史》第 19 卷（迦太基至奥斯蒂亚顺风两日航程记述）；奥斯蒂亚行会广场马赛克铭文"
     },
@@ -623,21 +972,60 @@
       "openedYear": -27,
       "closedYear": 180,
       "waypoints": [
-        [-6.55, 36.35],
-        [-5.55, 35.95],
-        [-3.50, 36.15],
-        [-0.20, 37.15],
-        [3.60, 38.60],
-        [7.80, 38.65],
-        [10.85, 39.85],
-        [12.15, 41.65]
+        [
+          -6.55,
+          36.35
+        ],
+        [
+          -5.55,
+          35.95
+        ],
+        [
+          -3.5,
+          36.15
+        ],
+        [
+          -0.2,
+          37.15
+        ],
+        [
+          3.6,
+          38.6
+        ],
+        [
+          7.8,
+          38.65
+        ],
+        [
+          10.85,
+          39.85
+        ],
+        [
+          12.15,
+          41.65
+        ]
       ],
       "usageKeyframes": [
-        [-27, 240],
-        [69, 390],
-        [117, 480],
-        [160, 495],
-        [180, 410]
+        [
+          -27,
+          240
+        ],
+        [
+          69,
+          390
+        ],
+        [
+          117,
+          480
+        ],
+        [
+          160,
+          495
+        ],
+        [
+          180,
+          410
+        ]
       ],
       "sourceCitation": "斯特拉波《地理志》第 3 卷 (Strabo, III.2)；罗马泰斯塔乔山 (Monte Testaccio) 铭文陶片档案"
     },
@@ -671,18 +1059,48 @@
       "openedYear": -27,
       "closedYear": 180,
       "waypoints": [
-        [12.15, 41.65],
-        [10.85, 42.05],
-        [9.65, 42.95],
-        [8.00, 43.35],
-        [6.60, 42.85],
-        [5.25, 43.05]
+        [
+          12.15,
+          41.65
+        ],
+        [
+          10.85,
+          42.05
+        ],
+        [
+          9.65,
+          42.95
+        ],
+        [
+          8,
+          43.35
+        ],
+        [
+          6.6,
+          42.85
+        ],
+        [
+          5.25,
+          43.05
+        ]
       ],
       "usageKeyframes": [
-        [-27, 210],
-        [69, 310],
-        [117, 340],
-        [180, 290]
+        [
+          -27,
+          210
+        ],
+        [
+          69,
+          310
+        ],
+        [
+          117,
+          340
+        ],
+        [
+          180,
+          290
+        ]
       ],
       "sourceCitation": "迪奥多罗斯《历史丛书》第 5 卷；阿尔勒—罗讷 3 号古罗马沉船考古报告"
     },
@@ -716,18 +1134,48 @@
       "openedYear": -27,
       "closedYear": 180,
       "waypoints": [
-        [18.12, 40.68],
-        [19.10, 39.60],
-        [20.20, 37.60],
-        [22.50, 36.10],
-        [25.00, 36.05],
-        [27.05, 37.40]
+        [
+          18.12,
+          40.68
+        ],
+        [
+          19.1,
+          39.6
+        ],
+        [
+          20.2,
+          37.6
+        ],
+        [
+          22.5,
+          36.1
+        ],
+        [
+          25,
+          36.05
+        ],
+        [
+          27.05,
+          37.4
+        ]
       ],
       "usageKeyframes": [
-        [-27, 280],
-        [69, 340],
-        [117, 410],
-        [180, 360]
+        [
+          -27,
+          280
+        ],
+        [
+          69,
+          340
+        ],
+        [
+          117,
+          410
+        ],
+        [
+          180,
+          360
+        ]
       ],
       "sourceCitation": "斯特拉波《地理志》第 6 卷 (Strabo, VI.3.7)；贺拉斯《讽刺诗》布林迪西纪行 (Horace, Satires I.5)"
     }
@@ -758,7 +1206,10 @@
         "en": "Italian & Alpine Pharmacobotanical Tradition",
         "de": "Italisch-alpine Heilpflanzentradition"
       },
-      "coords": [13.25, 42.10],
+      "coords": [
+        13.25,
+        42.1
+      ],
       "historicalNote": "尼禄时代随军医官迪奥斯科里德斯于约公元 65 年成书《药物论》第 3 卷详述其高山根茎形态与苦味健胃解毒功效，奠定此后一千五百年地中海与欧洲植物药学基准。",
       "historicalNoteI18n": {
         "zh": "尼禄时代随军医官迪奥斯科里德斯于约公元 65 年成书《药物论》第 3 卷详述其高山根茎形态与苦味健胃解毒功效，奠定此后一千五百年地中海与欧洲植物药学基准。",
@@ -792,7 +1243,10 @@
         "en": "Rome & Campanian Orchards",
         "de": "Obstgärten Roms & Kampaniens"
       },
-      "coords": [14.38, 40.76],
+      "coords": [
+        14.38,
+        40.76
+      ],
       "historicalNote": "老普林尼于公元 77 年献呈提图斯的《自然史》第 15 卷明确记载该果树约三十年前刚引进罗马城并以高价售卖，见证元首制盛期跨欧亚果树引种网络。",
       "historicalNoteI18n": {
         "zh": "老普林尼于公元 77 年献呈提图斯的《自然史》第 15 卷明确记载该果树约三十年前刚引进罗马城并以高价售卖，见证元首制盛期跨欧亚果树引种网络。",
@@ -826,7 +1280,10 @@
         "en": "Latium Villa Breathing-Pot Cultivation",
         "de": "Latium-Villenkultur in belüfteten Tongefäßen"
       },
-      "coords": [12.56, 41.82],
+      "coords": [
+        12.56,
+        41.82
+      ],
       "historicalNote": "古典地中海最早确立的柑橘属植物；老普林尼详述罗马人以透气陶瓮跨海引种其树苗以作驱虫香料与解毒药材。",
       "historicalNoteI18n": {
         "zh": "古典地中海最早确立的柑橘属植物；老普林尼详述罗马人以透气陶瓮跨海引种其树苗以作驱虫香料与解毒药材。",
@@ -860,7 +1317,10 @@
         "en": "Temple of Peace Auditory, Rome (North African specimens)",
         "de": "Hörsaal am Friedenstempel in Rom (nordafrikanische Exemplare)"
       },
-      "coords": [12.488, 41.893],
+      "coords": [
+        12.488,
+        41.893
+      ],
       "historicalNote": "因罗马法禁止人体解剖，御医盖伦在罗马系统解剖北非输入的巴巴里猕猴并精确测绘喉返神经、脑神经与心血管构造，铸就古典医学解剖体系。",
       "historicalNoteI18n": {
         "zh": "因罗马法禁止人体解剖，御医盖伦在罗马系统解剖北非输入的巴巴里猕猴并精确测绘喉返神经、脑神经与心血管构造，铸就古典医学解剖体系。",
@@ -889,7 +1349,10 @@
         "en": "Circus Maximus, Palatine & Esquiline Districts, Rome",
         "de": "Circus Maximus, Palatin & Esquilin in Rom"
       },
-      "coords": [12.486, 41.886],
+      "coords": [
+        12.486,
+        41.886
+      ],
       "spreadDeg": 0.25,
       "historicalNote": "大火连烧六日七夜，罗马十四行政区中三区夷为平地、七区严重焚毁；灾后尼禄颁布防火石砖拱廊与街道拓宽新规。",
       "historicalNoteI18n": {
@@ -917,7 +1380,10 @@
         "en": "Judaea & Jerusalem",
         "de": "Judäa & Jerusalem"
       },
-      "coords": [35.235, 31.778],
+      "coords": [
+        35.235,
+        31.778
+      ],
       "spreadDeg": 0.65,
       "historicalNote": "韦斯帕芗与提图斯率四个罗马军团围攻耶路撒冷，围城饥荒与巷战造成惨重人口伤亡与第二圣殿焚毁（现代史学折算全程死伤逾三十万）。",
       "historicalNoteI18n": {
@@ -945,7 +1411,10 @@
         "en": "Pompeii, Herculaneum, Oplontis & Stabiae",
         "de": "Pompeji, Herculaneum, Oplontis & Stabiae"
       },
-      "coords": [14.486, 40.751],
+      "coords": [
+        14.486,
+        40.751
+      ],
       "spreadDeg": 0.35,
       "historicalNote": "高温火山碎屑涌流与数米厚浮石层瞬时封存庞贝与赫库兰尼姆古城；米塞努姆舰队统帅老普林尼率舰跨湾救援途中殉难，小普林尼留下人类史上首份精确火山学目击记录。",
       "historicalNoteI18n": {
@@ -973,7 +1442,10 @@
         "en": "Rome, Italian Ports, Egypt & Imperial Legionary Frontiers",
         "de": "Rom, italische Häfen, Ägypten & Legionsgrenzen"
       },
-      "coords": [12.48, 41.89],
+      "coords": [
+        12.48,
+        41.89
+      ],
       "spreadDeg": 0.95,
       "historicalNote": "疑似天花病毒（Variola major）随维鲁斯东征帕提亚大军输入地中海海运网；高峰期罗马城单日死亡达 2,000 人，全帝国人口损耗约 7%–10%，深刻动摇兵源与赋税根基。",
       "historicalNoteI18n": {
@@ -983,10 +1455,42 @@
       },
       "sourceCitation": "盖伦《医术方法》第 5 卷；卡西乌斯·狄奥《罗马史》第 73 卷第 14 章",
       "thermalSubZones": [
-        { "coords": [12.48, 41.89], "radiusLon": 0.65, "radiusLat": 0.55, "weightFactor": 1.0 },
-        { "coords": [14.25, 40.85], "radiusLon": 0.50, "radiusLat": 0.42, "weightFactor": 0.72 },
-        { "coords": [29.90, 31.20], "radiusLon": 0.60, "radiusLat": 0.50, "weightFactor": 0.85 },
-        { "coords": [13.37, 45.77], "radiusLon": 0.55, "radiusLat": 0.45, "weightFactor": 0.78 }
+        {
+          "coords": [
+            12.48,
+            41.89
+          ],
+          "radiusLon": 0.65,
+          "radiusLat": 0.55,
+          "weightFactor": 1
+        },
+        {
+          "coords": [
+            14.25,
+            40.85
+          ],
+          "radiusLon": 0.5,
+          "radiusLat": 0.42,
+          "weightFactor": 0.72
+        },
+        {
+          "coords": [
+            29.9,
+            31.2
+          ],
+          "radiusLon": 0.6,
+          "radiusLat": 0.5,
+          "weightFactor": 0.85
+        },
+        {
+          "coords": [
+            13.37,
+            45.77
+          ],
+          "radiusLon": 0.55,
+          "radiusLat": 0.45,
+          "weightFactor": 0.78
+        }
       ]
     }
   ],

@@ -1076,6 +1076,9 @@ function precomputeAllDissolvedRegions(): void {
       validFrom: reg.validFrom,
       validTo: reg.validTo,
       tier: reg.tier,
+      ...(reg.sovereigntyPriority !== undefined
+        ? { sovereigntyPriority: reg.sovereigntyPriority }
+        : {}),
       geometry,
       outerBoundary,
       approxBBox: reg.approxBBox,
@@ -1215,9 +1218,12 @@ async function fetchOsmIdsFromApi(osmIds: string[]): Promise<void> {
   setLoadPhase('ready');
 }
 
-export function ensureOsmTerritoriesLoaded(): Promise<void> {
-  const allIds = getAllConfiguredOsmIds();
-  if (allIds.every((id) => osmGeometryCache.has(id))) {
+export function ensureOsmTerritoriesLoaded(targetOsmIds?: string[]): Promise<void> {
+  const allIds =
+    Array.isArray(targetOsmIds) && targetOsmIds.length > 0
+      ? Array.from(new Set(targetOsmIds.filter((id) => /^[RW]\d+$/.test(id))))
+      : getAllConfiguredOsmIds();
+  if (allIds.length === 0 || allIds.every((id) => osmGeometryCache.has(id))) {
     precomputeAllDissolvedRegions();
     loadFinishedOnce = true;
     currentLoadPhase = 'ready';
@@ -1246,13 +1252,16 @@ subscribeAtlasDataLayer(() => {
 });
 
 /**
- * Returns all resolved TerritoryRegions across the entire dataset (regardless of year)
- * for one-time static GPU GeoJSON source construction.
+ * Returns resolved TerritoryRegions across the dataset (or strictly matching `filterTerritoryIds`
+ * for lightweight incremental hot-reload overlay rendering on top of a PMTiles base).
  */
-export function getAllResolvedOsmTerritories(): ResolvedTerritoryFeature[] {
+export function getAllResolvedOsmTerritories(
+  filterTerritoryIds?: ReadonlySet<string> | null,
+): ResolvedTerritoryFeature[] {
   precomputeAllDissolvedRegions();
   const out: ResolvedTerritoryFeature[] = [];
   for (const reg of getTerritoryRegions()) {
+    if (filterTerritoryIds && !filterTerritoryIds.has(reg.id)) continue;
     let resolved = regionFeatureMemo.get(reg.id);
     if (!resolved) {
       const mergedPolygons: [number, number][][][] = [];
@@ -1285,6 +1294,9 @@ export function getAllResolvedOsmTerritories(): ResolvedTerritoryFeature[] {
           validFrom: reg.validFrom,
           validTo: reg.validTo,
           tier: reg.tier,
+          ...(reg.sovereigntyPriority !== undefined
+            ? { sovereigntyPriority: reg.sovereigntyPriority }
+            : {}),
           geometry,
           outerBoundary,
           approxBBox: reg.approxBBox,
@@ -1308,7 +1320,10 @@ const EMPTY_TERRITORIES: ResolvedTerritoryFeature[] = [];
  * Dynamically derives active `[minYear, maxYear]` bounds from the unified data layer and preserves
  * reference stability (`===`) across consecutive years with identical active regions.
  */
-export function resolveActiveOsmTerritories(year: number): ResolvedTerritoryFeature[] {
+export function resolveActiveOsmTerritories(
+  year: number,
+  filterTerritoryIds?: ReadonlySet<string> | null,
+): ResolvedTerritoryFeature[] {
   const yr = Math.round(year);
   const bounds = computeDatasetYearBounds();
   if (!bounds || yr < bounds.minYear || yr > bounds.maxYear) {
@@ -1317,9 +1332,10 @@ export function resolveActiveOsmTerritories(year: number): ResolvedTerritoryFeat
 
   const allRegions = getTerritoryRegions();
   const activeRegs: TerritoryRegion[] = [];
-  let sig = `${osmGeometryCache.size}:`;
+  let sig = `${osmGeometryCache.size}:${filterTerritoryIds ? filterTerritoryIds.size : 'all'}:`;
   for (let i = 0; i < allRegions.length; i++) {
     const reg = allRegions[i];
+    if (filterTerritoryIds && !filterTerritoryIds.has(reg.id)) continue;
     if (yr >= reg.validFrom && yr <= reg.validTo) {
       activeRegs.push(reg);
       sig += `${reg.id},`;
@@ -1370,6 +1386,9 @@ export function resolveActiveOsmTerritories(year: number): ResolvedTerritoryFeat
           validFrom: reg.validFrom,
           validTo: reg.validTo,
           tier: reg.tier,
+          ...(reg.sovereigntyPriority !== undefined
+            ? { sovereigntyPriority: reg.sovereigntyPriority }
+            : {}),
           geometry,
           outerBoundary,
           approxBBox: reg.approxBBox,
@@ -1431,10 +1450,13 @@ export function getLoadedOsmBoundaryCount(): number {
   return osmGeometryCache.size;
 }
 
-export function getOsmLoadingSnapshot(): OsmLoadingSnapshot {
-  const allIds = getAllConfiguredOsmIds();
+export function getOsmLoadingSnapshot(targetOsmIds?: string[]): OsmLoadingSnapshot {
+  const allIds =
+    Array.isArray(targetOsmIds) && targetOsmIds.length > 0
+      ? Array.from(new Set(targetOsmIds.filter((id) => /^[RW]\d+$/.test(id))))
+      : getAllConfiguredOsmIds();
   const loadedIds = allIds.reduce((acc, id) => acc + (osmGeometryCache.has(id) ? 1 : 0), 0);
-  const allLoaded = allIds.length > 0 && loadedIds >= allIds.length;
+  const allLoaded = allIds.length === 0 || loadedIds >= allIds.length;
   return {
     phase: allLoaded ? 'ready' : currentLoadPhase,
     loadedIds,
@@ -1460,28 +1482,41 @@ function pointInPolygonRing(lon: number, lat: number, ring: [number, number][]):
 
 export function useOsmResolvedTerritories(
   currentYear: number,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; filterTerritoryIds?: string[] | null } = {},
 ): {
   activeTerritories: ResolvedTerritoryFeature[];
   boundariesReady: boolean;
   loadingSnapshot: OsmLoadingSnapshot;
 } {
   const enabled = options.enabled ?? true;
+  const filterKey = options.filterTerritoryIds ? options.filterTerritoryIds.join(',') : '';
+  const filterSet = useMemo(
+    () => (options.filterTerritoryIds ? new Set(options.filterTerritoryIds) : null),
+    [filterKey],
+  );
   const [revision, setRevision] = useState(0);
+
+  const targetOsmIds = useMemo(() => {
+    if (!filterSet) return undefined;
+    const filteredRegs = getTerritoryRegions().filter((r) => filterSet.has(r.id));
+    return getAllConfiguredOsmIds(filteredRegs);
+  }, [filterSet, revision]);
 
   useEffect(() => {
     if (!enabled) return;
     const listener = () => setRevision((r) => r + 1);
     subscribers.add(listener);
-    void ensureOsmTerritoriesLoaded();
+    if (!filterSet || (targetOsmIds && targetOsmIds.length > 0)) {
+      void ensureOsmTerritoriesLoaded(targetOsmIds);
+    }
     return () => {
       subscribers.delete(listener);
     };
-  }, [enabled]);
+  }, [enabled, filterKey, targetOsmIds]);
 
   const activeTerritories = useMemo(
-    () => (enabled ? resolveActiveOsmTerritories(currentYear) : EMPTY_TERRITORIES),
-    [currentYear, revision, enabled],
+    () => (enabled ? resolveActiveOsmTerritories(currentYear, filterSet) : EMPTY_TERRITORIES),
+    [currentYear, revision, enabled, filterSet],
   );
 
   const loadingSnapshot = useMemo(() => {
@@ -1494,10 +1529,10 @@ export function useOsmResolvedTerritories(
         done: true,
       };
     }
-    return getOsmLoadingSnapshot();
-  }, [revision, enabled]);
+    return getOsmLoadingSnapshot(targetOsmIds);
+  }, [revision, enabled, targetOsmIds]);
   const boundariesReady = enabled
-    ? loadingSnapshot.totalIds > 0 && loadingSnapshot.loadedIds > 0
+    ? loadingSnapshot.totalIds === 0 || loadingSnapshot.loadedIds > 0
     : true;
 
   return { activeTerritories, boundariesReady, loadingSnapshot };

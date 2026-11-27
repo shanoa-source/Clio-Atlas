@@ -142,11 +142,12 @@ export const LegalPage: React.FC<LegalPageProps> = ({ kind, onNavigate }) => {
                 4. Vector Tile Delivery &amp; Infrastructure Security
               </h2>
               <p>
-                Historical vector tile archives (PMTiles v3) and application assets are delivered
-                over HTTPS via edge CDN infrastructure (Cloudflare Pages, Workers, R2, and Google
-                Cloud services). Standard operational request metadata (such as HTTP status codes
-                and rate-limit counters) may be processed temporarily to ensure availability,
-                prevent abuse, and protect platform reliability.
+                Historical vector tile archives (PMTiles v3), epoch-sharded business datasets, and
+                application assets are delivered over HTTPS via edge CDN and database infrastructure
+                (Cloudflare Pages, Workers, D1, R2, and Google Cloud services). Standard operational
+                request metadata (such as HTTP status codes and rate-limit counters) may be
+                processed temporarily to ensure availability, prevent abuse, and protect platform
+                reliability.
               </p>
             </section>
 

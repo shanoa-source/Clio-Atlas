@@ -62,9 +62,9 @@ const ARCHITECTURE_METRICS = [
     label: 'Single-year historical precision skipping astronomical Year 0',
   },
   {
-    value: 'Z0–Z9',
-    unit: 'PMTiles v3',
-    label: 'Tiered macro & epoch vector archives via HTTP 206 byte-range',
+    value: '< 10 KB',
+    unit: 'Shard Index',
+    label: 'Epoch-sharded lazy data & Two-Tier Z0–Z9 PMTiles v3 over HTTP 206',
   },
   {
     value: '60',
@@ -72,9 +72,9 @@ const ARCHITECTURE_METRICS = [
     label: 'Decoupled GPU setFeatureState scrubbing with zero React re-renders',
   },
   {
-    value: '3',
-    unit: 'languages',
-    label: 'Streaming Google Gemini synthesis in English, Chinese & German',
+    value: 'D1 SQL',
+    unit: 'Edge Index',
+    label: 'Composite time + bbox SQLite queries & 3-language Gemini SSE AI',
   },
 ];
 
@@ -82,17 +82,17 @@ const ARCHITECTURE_PILLARS = [
   {
     index: '01.',
     title: 'Two-Tier PMTiles v3 & Dissolved Polities',
-    body: 'Seam-dissolved OpenStreetMap administrative relations are compiled via Tippecanoe and native MVT pipelines into tiered .pmtiles v3 archives (Z0–Z4 macro and Z5–Z9 epoch detail), streamed on demand via HTTP 206 byte-range requests.',
+    body: 'Seam-dissolved OpenStreetMap administrative relations—locked by SHA-256 geometry manifests and strict multi-civilization foreign keys—are compiled from configurable & 500-year auto-bucketed epochs into Z0–Z4 macro and Z5–Z9 detail .pmtiles v3 archives streamed via HTTP 206 byte-range requests, with incremental hot-reload overlays that never degrade tile performance.',
   },
   {
     index: '02.',
     title: 'Dual-Rate GPU Rendering Engine',
-    body: 'A decoupled DualRateTimelineStore separates 60 Hz imperative GPU setFeatureState transitions (O(log K) temporal manifest lookups) from throttled React 19 UI updates—eliminating React re-renders during timeline scrubbing.',
+    body: 'A decoupled DualRateTimelineStore separates 60 Hz imperative GPU setFeatureState transitions (O(log K) temporal manifest lookups) from throttled React 19 UI updates—paired with epoch-sharded lazy JSON loading (index.json + content-hashed epochs/*.json) that keeps zero dataset payload inside the browser JS bundle.',
   },
   {
     index: '03.',
     title: 'Edge Spatial Compute & Google Gemini AI Pipeline',
-    body: 'Stateless edge endpoints compute real-time polygonal sovereignty shares and stream Server-Sent Events (SSE) analysis via the Google Gemini API (@google/genai), with cloud-scale AI indexing and high-concurrency spatial compute expanding onto Google Cloud.',
+    body: 'Stateless Cloudflare Workers query composite (valid_from, valid_to) and bounding-box indexes on Cloudflare D1 (Edge SQLite) for millisecond /api/spatial-dossier sovereignty breakdowns, transactional row-level upserts, and streaming Server-Sent Events (SSE) synthesis via the Google Gemini API (@google/genai), with cloud-scale AI indexing expanding onto Google Cloud.',
   },
 ];
 

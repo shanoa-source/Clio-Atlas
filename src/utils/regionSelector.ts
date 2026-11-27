@@ -585,6 +585,8 @@ export function extractRegionOverview(params: {
   selectedRegion: MapRegionSelection | null;
   customEvents?: CustomHistoricalEvent[];
   importedBundle?: AtlasImportBundle;
+  /** Optional SQL-indexed pre-filtered universe (e.g. from Cloudflare D1) bypassing global in-memory scan */
+  preFilteredUniverse?: AtlasImportBundle;
   language?: AppLanguage;
 }): RegionOverviewData {
   const {
@@ -594,6 +596,7 @@ export function extractRegionOverview(params: {
     selectedRegion,
     customEvents = [],
     importedBundle,
+    preFilteredUniverse,
     language = 'zh',
   } = params;
 
@@ -609,7 +612,9 @@ export function extractRegionOverview(params: {
     : formatYearByLang(yr, language, false);
 
   const importedPolityIds = new Set((importedBundle?.polities ?? []).map((p) => p.id));
-  const rawCandidatePolities: ImportedPolityRecord[] = getPolityPhases(importedBundle);
+  const rawCandidatePolities: ImportedPolityRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.polities
+    : getPolityPhases(importedBundle);
   const candidatePolities: ImportedPolityRecord[] =
     importedPolityIds.size > 0
       ? [
@@ -632,7 +637,7 @@ export function extractRegionOverview(params: {
         )
       : undefined) ||
     candidatePolities.find((p) => yr >= p.startYear && yr <= p.endYear) ||
-    getActivePolityPhase(yr) ||
+    (preFilteredUniverse ? null : getActivePolityPhase(yr)) ||
     activeTimePolities[0] ||
     null;
 
@@ -701,7 +706,9 @@ export function extractRegionOverview(params: {
   }
 
   // 2. Matched territories in timeWindow & spatial selection
-  const allTerritories: ImportedTerritoryRecord[] = getTerritoryRegions(importedBundle);
+  const allTerritories: ImportedTerritoryRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.territories
+    : getTerritoryRegions(importedBundle);
 
   const matchedTerritories = allTerritories.filter((reg) => {
     if (!intervalsOverlap(reg.validFrom, reg.validTo, wStart, wEnd)) return false;
@@ -723,7 +730,9 @@ export function extractRegionOverview(params: {
   });
 
   // 3. Matched population density nodes & node-level details
-  const allPopNodes: ImportedPopulationNodeRecord[] = getPopulationNodes(importedBundle);
+  const allPopNodes: ImportedPopulationNodeRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.populationNodes
+    : getPopulationNodes(importedBundle);
 
   const matchedPopNodes = allPopNodes.filter((node) => {
     if (!intervalsOverlap(node.validFrom, node.validTo, wStart, wEnd)) return false;
@@ -765,7 +774,9 @@ export function extractRegionOverview(params: {
       : null;
 
   // 4. Matched night-light nodes & node-level details
-  const allNightNodes: ImportedNightLightNodeRecord[] = getNightLightNodes(importedBundle);
+  const allNightNodes: ImportedNightLightNodeRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.nightLightNodes
+    : getNightLightNodes(importedBundle);
 
   const matchedNightNodes = allNightNodes.filter((n) => {
     if (!intervalsOverlap(n.validFrom, n.validTo, wStart, wEnd)) return false;
@@ -801,7 +812,9 @@ export function extractRegionOverview(params: {
       : null;
 
   // 5. Matched transport routes
-  const allRoutes: ImportedTransportRouteRecord[] = getTransportRoutes(importedBundle);
+  const allRoutes: ImportedTransportRouteRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.transportRoutes
+    : getTransportRoutes(importedBundle);
 
   const matchedRoutes = allRoutes.filter((r) => {
     if (!intervalsOverlap(r.openedYear, r.closedYear, wStart, wEnd)) return false;
@@ -815,8 +828,9 @@ export function extractRegionOverview(params: {
   }, 0);
 
   // 6. Matched mortality catastrophes & species discoveries
-  const allCatastrophes: ImportedMortalityCatastropheRecord[] =
-    getMortalityCatastrophes(importedBundle);
+  const allCatastrophes: ImportedMortalityCatastropheRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.mortalityCatastrophes
+    : getMortalityCatastrophes(importedBundle);
 
   const matchedCatastrophes = allCatastrophes.filter((ev) => {
     const timeMatch = selectedRange
@@ -832,7 +846,9 @@ export function extractRegionOverview(params: {
     );
   });
 
-  const allSpecies: ImportedSpeciesDiscoveryRecord[] = getSpeciesDiscoveries(importedBundle);
+  const allSpecies: ImportedSpeciesDiscoveryRecord[] = preFilteredUniverse
+    ? preFilteredUniverse.speciesDiscoveries
+    : getSpeciesDiscoveries(importedBundle);
 
   const matchedSpecies = allSpecies.filter((sp) => {
     const timeMatch = selectedRange
@@ -1049,7 +1065,9 @@ export function extractRegionOverview(params: {
   }
 
   // 7F-2. Space Missions (when space_race is active or baseline view)
-  const allSpaceMissions = getSpaceMissions(importedBundle);
+  const allSpaceMissions = preFilteredUniverse
+    ? preFilteredUniverse.spaceMissions
+    : getSpaceMissions(importedBundle);
   if (allSpaceMissions.length > 0 && (showAllBaselineEvents || activeLayers.includes('space_race'))) {
     for (const sm of allSpaceMissions) {
       if (!intervalsOverlap(sm.launchYear, sm.arrivalYear, wStart, wEnd)) continue;

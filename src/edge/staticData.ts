@@ -3,6 +3,7 @@ import rawCustomEventsJson from '../../data/events/custom_events.json';
 import rawAtlasBundleJson from '../../data/imports/atlas_bundle.json';
 import rawSchemaJson from '../../data/schemas/atlas_import_bundle.schema.json';
 import rawTemplatesJson from '../../data/schemas/import_templates.json';
+import { getBuiltinDatasetsBundle } from '../shared/atlasDataLayer';
 import {
   AtlasRawStoreSnapshot,
   createEmptyAtlasBundle,
@@ -19,11 +20,15 @@ export const BUNDLED_IMPORT_TEMPLATES = rawTemplatesJson as Record<string, unkno
  * Wrangler/esbuild bundles these JSON modules directly into the Edge Worker at build time.
  */
 export function buildBundledInitialSnapshot(customPromptEnv = ''): AtlasRawStoreSnapshot {
+  const builtin = getBuiltinDatasetsBundle();
   const bundle =
     rawAtlasBundleJson &&
     typeof rawAtlasBundleJson === 'object' &&
     !Array.isArray(rawAtlasBundleJson)
-      ? validateImportPayload(rawAtlasBundleJson, 'bundle').normalized
+      ? validateImportPayload(rawAtlasBundleJson, 'bundle', {
+          existingPolities: builtin.polities,
+          existingTerritories: builtin.territories,
+        }).normalized
       : createEmptyAtlasBundle();
 
   const books: BookListItem[] = Array.isArray(rawBooksJson)

@@ -5,7 +5,26 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      {
+        name: 'clio-decouple-browser-datasets',
+        enforce: 'pre',
+        resolveId(source, importer) {
+          if (
+            importer &&
+            (source === './datasetBootstrap' ||
+              source === './datasetBootstrap.ts' ||
+              source.endsWith('/shared/datasetBootstrap') ||
+              source.endsWith('/shared/datasetBootstrap.ts'))
+          ) {
+            return path.resolve(__dirname, 'src/shared/datasetBootstrap.browser.ts');
+          }
+          return null;
+        },
+      },
+      react(),
+      tailwindcss(),
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
